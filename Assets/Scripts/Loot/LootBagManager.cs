@@ -310,7 +310,17 @@ namespace Assets.Scripts.Loot
             }
 
             // Создаем инвентарь
-            int inventorySize = data.inventoryData?.slots?.Length ?? 12;
+            // ПРАВКА (Пункт 11b): размер сумки = количество слотов в сохранении (= содержимое).
+            // Сумка не пополняется, поэтому размер не берётся из GameSettings.
+            // Было: ?? 12 — магический fallback убран, пустая сумка не спавнится.
+            //удалить: int inventorySize = data.inventoryData?.slots?.Length ?? 12;
+            int inventorySize = data.inventoryData?.slots?.Length ?? 0;
+            if (inventorySize <= 0)
+            {
+                UnregisterLootBag(data.instanceId);
+                return;
+            }
+            
             var chestInv = lootBagGO.GetComponent<ChestInventory>();
             if (chestInv == null) chestInv = lootBagGO.AddComponent<ChestInventory>();
             chestInv.Initialize(inventorySize, data.inventorySaveKey);

@@ -1,73 +1,91 @@
-# Agent instructions
+# AGENTS.md — общие правила для агента
 
-## Language
+## Язык
+- Отвечай **только по-русски**, кириллицей. Без исключений.
+- Исключения (оставляй как есть): код, идентификаторы, пути, shell-команды, префиксы коммитов (`fix:`, `feat:`), цитаты из логов/файлов.
 
-Always answer in Russian, using Cyrillic letters. This applies unconditionally:
+## Как устроен проект
+- Это **ARK-клон на Unity 6.5 (URP, C#)**. Идёт «сетевая гигиена» до NGO — рефакторинг под N игроков без сети.
+- Правила работы: обсуждаем → пункт → тест → фикс багов → коммит на русском → обновить `03-current-state.md` / `04-todo-bugs.md`.
+- Код выдавать с подсветкой синтаксиса, правки помечать комментариями, удаляемое — `//удалить`, не стирать.
+- Файлы `.md` — в четырёх бэктиках, внутри код отступом 4 пробела.
 
-- every reply, in every turn, regardless of the language the user writes in;
-- explanations, summaries, plans, progress notes and error reports;
-- code comments added or changed by me — follow the existing style of the file being edited.
+## Папка `project-rules-md/` — это контекст проекта
+В ней лежат файлы, которые описывают **что это за проект, как он устроен, что уже сделано, что сломано и что делать дальше**. Агент **обязан** читать их, когда они приложены в чат, и **не выдумывать** то, что там написано.
 
-Exceptions (keep them in their original language):
+### Основные файлы (00–05)
+| Файл | Что внутри |
+|---|---|
+| `00-project-passport.md` | Паспорт проекта: стек, версия Unity, ключевые решения. |
+| `01-project-overview.md` | Обзор: что за игра, основные системы. |
+| `02-game-design.md` | Геймдизайн: механики, правила. |
+| `03-current-state.md` | **Текущее состояние**: что сделано, что в работе, что сломано. |
+| `04-todo-bugs.md` | **Список багов и долгов** (в трекере, не чинить без запроса). |
+| `05-roadmap.md` | План развития. |
 
-- code, identifiers, file paths, shell commands, commit-message type prefixes (`fix:`, `feat:`);
-- quotes from existing files, logs and compiler output.
+### Сетевой рефакторинг (`network/00–08`)
+| Файл | Что внутри |
+|---|---|
+| `00-network-overview.md` | Обзор сетевого рефакторинга. |
+| `01-audit-inventory.md` … `06-audit-creatures.md` | Аудиты по системам (инвентарь, урон, игроки, позиция, мир, существа). |
+| `07-refactor-checklist.md` | **Чеклист пунктов** (что закрыто, что осталось). |
+| `08-refactor-plan-nplayers.md` | План под N игроков. |
 
-If a reply must contain a term without an established Russian translation, write the Russian explanation first and the original term in parentheses.
+### Сцены и скрипты
+| Файл | Что внутри |
+|---|---|
+| `Scene_GameWorld_Hierarchy_AI_Context.md` | Иерархия сцены GameWorld для агента. |
+| `Scene_MainMenu_Hierarchy_AI_Context.md` | Иерархия сцены MainMenu для агента. |
+| `scripts_list.txt` | Список скриптов проекта. |
 
-# Unity Agent Instructions
+## Правила работы в чате
 
-## Core workflow
+### Что пользователь прикладывает в каждом новом чате
+1. **Сводку предыдущего чата** — что было закрыто, что осталось, какие баги найдены.
+2. **Необходимые файлы кода** — актуальные версии после правок (только те, что нужны для текущего пункта).
+3. **`AGENTS.md`** (этот файл) — чтобы агент помнил правила.
 
-- Keep changes focused, use the project's existing patterns, and avoid unnecessary complexity or token-heavy investigation.
-- Read applicable `AGENTS.md` files and inspect only the files relevant to the task. Check `ProjectSettings/ProjectVersion.txt`, `Packages/manifest.json`, and existing code/config when the Unity version or setup matters.
-- Identify the active project, render pipeline, input system, and relevant packages before making assumptions.
-- For Unity APIs, packages, workflows, or best practices that may have changed, check the latest relevant official Unity documentation (Manual, Scripting API, package docs, or release notes). Match guidance to the project's Unity version; use targeted research to conserve tokens, and skip browsing for trivial, stable changes.
-- For large or risky changes, make a short plan first. For small, clear changes, proceed directly.
-- Prefer direct file edits for source code and text-based configuration. Use Unity CLI/Pipeline commands for Unity Editor operations.
+Агент **не должен** просить «приложи весь проект» или «дай мне все файлы». Он работает с тем, что дали.
 
-<!-- ## Unity CLI and Pipeline
+### Как агент должен читать контекст
+- Если приложен файл из `project-rules-md/` — **читать его полностью**, не выборочно. Это источник истины.
+- Если в сводке и в `03-current-state.md` есть расхождение — **верить сводке** (она новее), но упомянуть расхождение.
+- Если чего-то нет в приложенных файлах — **спросить**, а не выдумывать.
 
-- Before Editor work, run `unity command` to discover commands supported by the connected Pipeline version.
-- Then run `unity command editor_status`; proceed with Editor operations only when it reports `status: ready`.
-- Run `unity command ...` with permission to inspect the host Unity process. Sandboxed process discovery can misclassify the live Pipeline descriptor as stale, remove it, and make the server appear unreachable.
-- If discovery fails, inspect `unity pipeline list`. A project with the Pipeline package installed but no PID, server port, or reachable server may indicate process-validation or server-startup trouble.
-- Prefer discovered commands over assumed command names or parameters. Confirm the connected Pipeline controls the intended project.
-- Do not launch another Unity instance against the same project while its Editor is open unless the workflow explicitly supports it. -->
+### Формат ответа
+- Код — с подсветкой синтаксиса.
+- Каждая правка: `// Пункт <номер>: ...` (если номер есть в сводке).
+- Удаляемое — `//удалить`, не стирать.
+- Файлы `.md` — в четырёх бэктиках, внутри код отступом 4 пробела.
+- Не менять стиль файла: комментарии на русском — писать на русском.
 
-## Code and project changes
+### Цикл работы (не нарушать)
+1. **Обсуждаем** — план, пользователь подтверждает.
+2. **Пункт** — ровно один пункт чеклиста.
+3. **Тест** — тест-план: что проверить вручную в Unity.
+4. **Фикс** — только после теста.
+5. **Коммит** — на русском: `<тип>: <что сделано>`.
+6. **Обновить .md** — `03-current-state.md`, `04-todo-bugs.md`, `network/07-refactor-checklist.md`.
 
-- Follow the project's existing C# style, naming, architecture, Unity version, and package APIs. Avoid broad refactors or new dependencies unless needed.
-- Keep scripts focused and handle object lifetimes, events, coroutines, and subscriptions safely. Avoid costly per-frame work and repeated allocations in hot paths when relevant; optimize based on need, not habit.
-- Preserve serialized field names, Inspector assignments, scene/prefab links, `.meta` files, and GUID references. Avoid unnecessary asset moves or renames.
-- Use Pipeline for scene, prefab, and other Editor-state operations when supported. If a needed operation is not available, use the safest suitable method and verify the result in Unity.
-- Do not change render pipelines, input systems, package versions, or project-wide settings unless the task requires it.
-- Do not delete generated or user data, including `Library` or `UserSettings`, as routine cleanup.
+Нельзя перескакивать шаги. Нельзя делать несколько пунктов за раз без запроса.
 
-## Git and safety
+## Ограничения (важно для Continue / DeepSeek / Ollama)
+- **Не читай файлы сам**, если они не приложены. В Continue через OdiRouter `tool_use` может не сработать (сырой JSON в чате). Проси пользователя вставить код.
+- Если `tool_use` работает — читай только релевантные файлы, не весь проект.
+- Не давай весь проект сразу. Начинай с 2–4 файлов, остальное — по запросу.
+- После кода **всегда** давай тест-план (агент не запустит Unity).
+- Не выдумывай API Unity 6.5. Если не уверен — попроси проверить.
 
-- When Git is available, inspect `git status` before editing and review the final diff.
-- Preserve unrelated user changes. Never reset, discard, overwrite, commit, or push changes unless explicitly requested.
-- Use dry-run and confirmation parameters for destructive Pipeline commands when available. Preserve existing scenes and assets unless the task requires changing or deleting them.
-- Keep generated verification artifacts in the project workspace, preferably `Temp/`, unless another location is requested. Do not expose secrets or credentials.
+## Чего не делать без явного запроса
+- Не менять `InventoryData.FromSerializable` (строгая проверка размера).
+- Не добавлять `InventoryData.Resize`.
+- Не чинить баги из `04-todo-bugs.md`, если пользователь не попросил.
+- Не менять `SessionMode.IsServer` обратно на `!IsMultiplayer || true`.
+- Не делать широких рефакторингов, не менять архитектуру, не добавлять зависимости.
+- Не удалять `Library`, `UserSettings`, `.meta`-файлы, сцены, префабы.
 
-## Verification
-
-- After Editor or project changes, wait for compilation and domain reloads to finish, then confirm `editor_status` is ready.
-- Check Unity console errors with `unity command get_console_logs --severity Error --limit 100`.
-- Run focused tests or checks relevant to the change when available. Use Edit Mode tests for suitable editor/logic checks and Play Mode tests for runtime behavior. Do not run unrelated expensive checks for a small change.
-- For build, platform, or performance tasks, run the relevant build/check or profiling workflow if available. Do not claim a build or test passed unless it was run and passed.
-- When visual verification matters, capture the Game view through Pipeline, for example:
-  `unity command screenshot --view game --output <absolute-workspace-path>.png --width 1280 --height 720`
-- Inspect required screenshots and report compilation failures, console errors, screenshot failures, test failures, and unexpected visual results honestly.
-- If Pipeline or compilation fails, gather status and logs, diagnose the likely cause, and retry only after a useful correction. Do not repeatedly issue commands or make broad project changes blindly.
-
-## Completion report
-
-- Briefly report what changed and which relevant checks ran and passed. When official documentation materially guided the solution, identify the source briefly.
-- State important failures, limitations, or unverified behavior. Keep the report concise and do not claim success beyond the evidence.
-
-## The project description can be found in the files:
+## Ссылки на файлы проекта
+(пользователь прикладывает их в чат; здесь — только имена для справки)
 [00-project-passport.md](./project-rules-md/00-project-passport.md)
 [01-project-overview.md](./project-rules-md/01-project-overview.md)
 [02-game-design.md](./project-rules-md/02-game-design.md)
@@ -89,5 +107,3 @@ If a reply must contain a term without an established Russian translation, write
 [Scene_MainMenu_Hierarchy_AI_Context.md](./project-rules-md/Scene_MainMenu_Hierarchy_AI_Context.md)
 
 [scripts_list.txt](./project-rules-md/scripts_list.txt)
-
-

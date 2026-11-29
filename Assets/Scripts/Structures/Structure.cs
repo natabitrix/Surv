@@ -193,10 +193,12 @@ namespace Assets.Scripts.Structures
             health = 0;
 
             // Закрываем инвентарь, если был открыт
-            if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            {
-                ChestUIManager.Instance.Close();
-            }
+            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close()
+            //удалить: if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
+            //удалить: {
+            //удалить:     ChestUIManager.Instance.Close();
+            //удалить: }
+            ChestUIManager.Instance?.CloseForDestroyedSource(this);
 
             if (animator != null) animator.SetTrigger("BreakLast");
             shatterer?.LastBreak();
@@ -250,10 +252,12 @@ namespace Assets.Scripts.Structures
         protected virtual void OnDestroy()
         {
             // Если этот источник был открыт — закрываем UI
-            if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            {
-                ChestUIManager.Instance.Close();
-            }
+            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close()
+            //удалить: if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
+            //удалить: {
+            //удалить:     ChestUIManager.Instance.Close();
+            //удалить: }
+            ChestUIManager.Instance?.CloseForDestroyedSource(this);
         }
 
         // ==========================================

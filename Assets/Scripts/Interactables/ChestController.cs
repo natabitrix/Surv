@@ -77,10 +77,14 @@ namespace Assets.Scripts.Interactables
         private void OnDestroy()
         {
             // Если этот сундук был открыт — закрываем UI
-            if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            {
-                ChestUIManager.Instance.Close();
-            }
+            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close().
+            // Close() требует LocalPlayer != null и не закроет окно, если игрок
+            // в этот момент мёртв/пересоздаётся. Источник умирает независимо от игрока.
+            //удалить: if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
+            //удалить: {
+            //удалить:     ChestUIManager.Instance.Close();
+            //удалить: }
+            ChestUIManager.Instance?.CloseForDestroyedSource(this);
         }
 
 

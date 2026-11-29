@@ -357,23 +357,28 @@ namespace Assets.Scripts.UI
         // Закрытие сундука
         public void CloseChestPanel()
         {
+            // ПРАВКА (Пункт 11b): только запрос менеджеру.
+            // Отписки OnInteractTriggered/OnInteractStopPressed делает CloseInventoryPanel,
+            // который вызывается из CloseInternal → CloseAllPanels. Дубль убран.
             ChestUIManager.Instance?.Close();
 
-            _input.OnInteractTriggered -= _inventoryManager.UseSelectedSlot;
-            _input.OnInteractStopPressed -= _itemUsageRouter.OnUseItemFinished;
+            //удалить: _input.OnInteractTriggered -= _inventoryManager.UseSelectedSlot;
+            //удалить: _input.OnInteractStopPressed -= _itemUsageRouter.OnUseItemFinished;
         }
 
         // Закрытие всех панелей
         public void CloseAllPanels()
         {
-
-            ChestUIManager.Instance?.Close();
+            // ПРАВКА (Пункт 11b): убран вызов ChestUIManager.Close().
+            // Была рекурсия: CloseAllPanels → ChestUIManager.Close → CloseInternal → CloseAllPanels.
+            // Гасилась только порядком сброса CurrentSource. Теперь менеджер сам зовёт
+            // CloseAllPanels после закрытия своего окна — обратный вызов не нужен.
+            //удалить: ChestUIManager.Instance?.Close();
 
             CloseInventoryPanel();
             CloseEngramsPanel();
-            CloseChestPanel();
+            //удалить: CloseChestPanel();   // дублировал Close() + отписки; см. ниже
             PanelMode(false);
-
         }
 
         // Переключение инвентаря по клавише

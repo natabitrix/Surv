@@ -1,11 +1,7 @@
 using UnityEngine;
 using UnityEngine.AI;
 using Assets.Scripts.Core;
-using Assets.Scripts.Items;
-using Assets.Scripts.Player.Data;
 using Assets.Scripts.Interactables;
-using Assets.Scripts.Utils;
-using Assets.Scripts.InventorySystem;
 using Assets.Scripts.UI;
 using Assets.Scripts.Creatures.Taming;
 using Assets.Scripts.Creatures.Components;
@@ -77,13 +73,9 @@ namespace Assets.Scripts.Creatures
 
         [Header("Corpse Drag Target")]
         public Rigidbody CorpseDragRigidbody;
-        // public Transform CorpseCenterBone;
 
         [Header("Corpse/CreatureInteractable Interaction")]
         public Collider InteractionCollider;
-
-        // [Header("Corpse Interaction Anchor (для стабильного рейкаста)")]
-        // public Transform CorpseInteractionAnchor;
 
         [Header("CreatureRiding Riding Points")]
         public Transform CreatureRidingRiderAttachPoint;
@@ -96,14 +88,7 @@ namespace Assets.Scripts.Creatures
         protected float maxHealth;
         protected float stamina;
         protected float maxStamina;
-
         protected bool _isDead = false;
-
-        // Ссылки на системы (если они нужны в Creature)
-        // protected PlayerController playerController;
-        // protected PlayerProgress playerProgress;
-        // protected PlayerSurvivalSystem survivalSystem;
-
         protected PlayerController playerController;
 
         // ИЗМЕНЕНО (Шаг 3.5b): ленивые ссылки — Creature.Awake не должен зависеть от LocalPlayer

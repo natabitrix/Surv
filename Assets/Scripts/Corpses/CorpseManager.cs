@@ -312,10 +312,11 @@ namespace Assets.Scripts.Corpses
             corpse.LoadHarvestData(data);
 
             // Создаём инвентарь (размер из сохранения)
-            int inventorySize = data.inventoryData?.slots?.Length ?? 100;
+            // ПРАВКА (Пункт 11b): fallback из GameSettings вместо хардкода 100
+            //удалить: int inventorySize = data.inventoryData?.slots?.Length ?? 100;
+
             corpse.CreateCorpseInventory(
-                data.corpseType,  // ← "PlayerCorpse" или "CreatureCorpse"
-                inventorySize
+                data.corpseType  // ← "PlayerCorpse" или "CreatureCorpse"
             );
             // Загружаем вещи из сохранения
             corpse.LoadFromCorpseData(data.inventoryData, _itemDatabase);

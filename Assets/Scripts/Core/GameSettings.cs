@@ -9,6 +9,15 @@ namespace Assets.Scripts.Core
         public float corpseLifetime = 1800f;
         public float lootBagLifetime = 1800f;
 
+        // ДОБАВЛЕНО (Пункт 11b): размеры инвентарей существ и трупов вынесены из хардкода.
+        // Было: 100 в CreatureKnockout.KnockOut и CreatureDeath.CreateCorpse.
+        [Header("Creature / Corpse Inventory")]
+        [Tooltip("Количество слотов инвентаря существа (нокаутнутого / прирученного).")]
+        [Min(1)] public int creatureInventorySize = 100;
+
+        [Tooltip("Количество слотов инвентаря трупа (существа и игрока).")]
+        [Min(1)] public int corpseInventorySize = 100;
+        
         [Header("Session Mode")]
         [Tooltip("Если true — проект в режиме мультиплеера. " +
                  "Пауза НЕ останавливает симуляцию, смерть НЕ останавливает время. " +

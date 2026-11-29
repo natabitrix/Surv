@@ -133,7 +133,9 @@ namespace Assets.Scripts.Creatures.Components
 
             corpse.InitializeCorpse();
 
-            corpse.CreateCorpseInventory("CreatureCorpse", 100);
+            // ПРАВКА (Пункт 11b): размер больше не передаётся — берётся из GameSettings внутри
+            //удалить: corpse.CreateCorpseInventory("CreatureCorpse", 100);
+            corpse.CreateCorpseInventory("CreatureCorpse");
             corpse.PopulateInventoryFromLootTable();
 
             if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;

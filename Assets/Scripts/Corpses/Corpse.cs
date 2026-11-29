@@ -179,6 +179,12 @@ namespace Assets.Scripts.Corpses
         public bool HasInventory() => _inventory != null;
         public bool ShouldDetachAfterInteract() => _isDepleted;
 
+        /// <summary>
+        /// ДОБАВЛЕНО (Пункт 11b): передать трупу уже существующий инвентарь
+        /// (например, инвентарь нокаутнутого/прирученного существа при смерти).
+        /// </summary>
+        public void SetInventory(ChestInventory inventory) => _inventory = inventory;
+
         public void OnInventoryOpened()
         {
             _isOpen = true;
@@ -258,11 +264,36 @@ namespace Assets.Scripts.Corpses
         // === ИНВЕНТАРЬ ===
         // ==========================================
 
-        public void CreateCorpseInventory(string corpseName, int invCapacity)
+        /// <summary>
+        /// Создаёт или переиспользует инвентарь трупа.
+        /// ПРАВКА (Пункт 11b):
+        /// 1) get-or-add вместо безусловного AddComponent — на префабе существа ChestInventory
+        ///    может уже быть (оставлен от нокаута), иначе получали два компонента.
+        /// 2) Если инвентарь уже есть — НЕ пересоздаём Data и НЕ меняем размер:
+        ///    вещи игрока (еда, будущие сёдла) остаются, подписки ChestUI живы.
+        ///    Меняется только saveKey — чтобы IsCorpseInventory распознал префикс трупа.
+        /// 3) Размер — из GameSettings (параметр invCapacity убран).
+        /// </summary>
+        //удалить: public void CreateCorpseInventory(string corpseName, int invCapacity)
+        public void CreateCorpseInventory(string corpseName)
         {
-            var chestInv = gameObject.AddComponent<ChestInventory>();
+            // было: var chestInv = gameObject.AddComponent<ChestInventory>();
+            var chestInv = _inventory != null ? _inventory : GetComponent<ChestInventory>();
+
             string corpseKey = $"{corpseName}_{System.Guid.NewGuid().ToString()}";
-            chestInv.Initialize(invCapacity, corpseKey);
+
+            if (chestInv == null)
+            {
+                // Инвентаря нет (труп игрока / ручной Corpse) — создаём с нуля
+                chestInv = gameObject.AddComponent<ChestInventory>();
+                //удалить: chestInv.Initialize(invCapacity, corpseKey);
+                chestInv.Initialize(SessionMode.CorpseInventorySize, corpseKey);
+            }
+            else
+            {
+                // Инвентарь перешёл от живого существа — Data и размер сохраняем как есть
+                chestInv.saveKey = corpseKey;
+            }
 
             _inventory = chestInv;
             _corpseName = corpseName;
@@ -646,7 +677,7 @@ namespace Assets.Scripts.Corpses
         // ==========================================
 
         public int GetHarvestHits() => _harvestHits;
-        public int GetInventoryCapacity() => _inventory?.Data?.size ?? 100;
+        public int GetInventoryCapacity() => _inventory?.Data?.size ?? SessionMode.CorpseInventorySize;
 
         public void StartDespawnTimer(float lifetime)
         {
@@ -782,11 +813,13 @@ namespace Assets.Scripts.Corpses
         private void OnDestroy()
         {
             // Если этот труп был открыт — закрываем UI
-            if (ChestUIManager.Instance != null
-                && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            {
-                ChestUIManager.Instance.Close();
-            }
+            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close()
+            //удалить: if (ChestUIManager.Instance != null
+            //удалить:     && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
+            //удалить: {
+            //удалить:     ChestUIManager.Instance.Close();
+            //удалить: }
+            ChestUIManager.Instance?.CloseForDestroyedSource(this);
 
             // Только чистим in-memory регистрацию, файл НЕ удаляем.
             // Файл удаляется явно через UnregisterCorpse при harvest/despawn.

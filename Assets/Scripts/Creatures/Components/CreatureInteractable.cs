@@ -2,7 +2,6 @@
 using UnityEngine;
 using Assets.Scripts.Interactables;
 using Assets.Scripts.InventorySystem;
-using Assets.Scripts.UI;
 using Assets.Scripts.Audio;
 
 namespace Assets.Scripts.Creatures.Components
@@ -111,14 +110,15 @@ namespace Assets.Scripts.Creatures.Components
             ChestUIManager.Instance.Toggle(this);
         }
 
-
         private void OnDestroy()
         {
             // Если этот источник был открыт — закрываем UI
-            if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            {
-                ChestUIManager.Instance.Close();
-            }
+            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close()
+            //удалить: if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
+            //удалить: {
+            //удалить:     ChestUIManager.Instance.Close();
+            //удалить: }
+            ChestUIManager.Instance?.CloseForDestroyedSource(this);
         }
     }
 }

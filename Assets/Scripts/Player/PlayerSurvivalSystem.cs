@@ -167,7 +167,7 @@ namespace Assets.Scripts.Player
                 corpse.StartCoroutine(corpse.StopMovingRagdoll());
                 corpse.InitializeCorpse();
 
-                corpse.CreateCorpseInventory("PlayerCorpse", 110);
+                corpse.CreateCorpseInventory("PlayerCorpse");
                 corpse.CopyPlayerItemsToCorpse(_progress.mainInventoryData, _progress.hotbarInventoryData);
 
                 if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;

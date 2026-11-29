@@ -6,6 +6,7 @@ using Assets.Scripts.Interactables;
 using Assets.Scripts.Corpses;
 using Assets.Scripts.Creatures.Taming;
 using Assets.Scripts.UI;
+using Assets.Scripts.Core;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -53,7 +54,9 @@ namespace Assets.Scripts.Creatures.Components
             {
                 var chestInv = _creature.gameObject.AddComponent<ChestInventory>();
                 string key = $"TamingCorpse_{System.Guid.NewGuid().ToString().Substring(0, 8)}";
-                chestInv.Initialize(100, key);
+                // ПРАВКА (Пункт 11b): размер из GameSettings вместо хардкода 100
+                //удалить: chestInv.Initialize(100, key);
+                chestInv.Initialize(SessionMode.CreatureInventorySize, key);
                 _creature.Interactable.SetInventory(chestInv);
             }
 

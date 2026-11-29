@@ -25,8 +25,11 @@ namespace Assets.Scripts.Core
 
         /// <summary>
         /// ДОБАВЛЕНО (Пункт 9): в сингле всегда сервер. При NGO — NetworkManager.Singleton.IsServer.
+        /// ПРАВКА (Пункт 11b): убрано "|| true" — выражение было тождественно истинным,
+        /// из-за чего guard'ы Пунктов 9 и 10 (no-op Save / CreateLootBag на клиенте) не работали.
         /// </summary>
-        public static bool IsServer => !IsMultiplayer || true; // TODO: заменить на NGO
+        //удалить: public static bool IsServer => !IsMultiplayer || true; // TODO: заменить на NGO
+        public static bool IsServer => !IsMultiplayer; // TODO: заменить на NetworkManager.Singleton.IsServer при NGO
 
         /// <summary>
         /// true — если пауза должна останавливать Time.timeScale.
@@ -50,6 +53,11 @@ namespace Assets.Scripts.Core
         // === Время жизни ===
         public static float CorpseLifetime => _settings != null ? _settings.corpseLifetime : 1800f;
         public static float LootBagLifetime => _settings != null ? _settings.lootBagLifetime : 1800f;
+
+        // === ДОБАВЛЕНО (Пункт 11b): размеры инвентарей существ/трупов ===
+        public static int CreatureInventorySize => _settings != null ? _settings.creatureInventorySize : 100;
+        public static int CorpseInventorySize => _settings != null ? _settings.corpseInventorySize : 100;
+
         // === Projectiles ===
         public static float ArrowLifetime => _settings != null ? _settings.arrowLifetime : 300f;
         public static float ArrowPickupDelay => _settings != null ? _settings.arrowPickupDelay : 1f;
