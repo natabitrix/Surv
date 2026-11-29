@@ -16,7 +16,6 @@
 - [ ] **Прямые мутации слотов в drag&drop** — `InventorySlotUI.MoveItemToSlot` пишет в `targetSlot.item/count/currentDurability` напрямую, минуя `InventoryData` → `OnInventoryChanged` не срабатывает. Сейчас компенсируется костылём `RefreshAllUIs()` (три UI конкретного слота). При N игроках второй игрок изменений не увидит. Пункт 11e.
 - [ ] **Сохранение по событию вместо таймера** — `ChestInventory.Save()` вызывается на каждое изменение (в т.ч. от чужого действия). В коопе хост пишет файл при каждом чихе. Нужен dirty-флаг + автосейв по таймеру.
 - [ ] **`InventorySlot.SyncDurability` vs `InitializeDurability`** — первый ставит `item.maxDurability`, второй хардкод `100f`. Разные значения при разных путях создания предмета.
-- [x] **Drag из сумки (LootBag) в инвентарь** — панель закрывается, иконка висит, предмет не добавляется. Repro: открыть сумку → перетащить предмет в инвентарь. Вероятно: `ChestUI.Instance` уничтожается при `ChestUIManager.Close()`, `GetOriginalSlot()` возвращает `null`, `ReturnToOriginalSlot` не возвращает. Не связано с Шагом 1/2/3. Чинить после.
 - [ ] **Крафт: ресурсы только в хотбаре → рецепт серый (неактивен)** — `CraftingSlotUI.RefreshVisual`/`TryCraft` не видят `hotbarInventoryData` или подписка на `hotbarInventoryData.OnInventoryChanged` не установлена. Закрывается в Шаге 3.4 (CraftingUI на хаб) — **проверить, не закрылся ли уже**.
 - [ ] **Крафт: ресурсы разделены между main и hotbar → рецепт серый** — `HasIngredients` на каждом `InventoryData` отдельно, сумма не проверяется. Нужен `PlayerProgress.HasIngredientsTotal`/`ConsumeIngredientsTotal`. Баг 12b.
 - [ ] **Атака на зажатие E** — должна повторяться, пока зажата. Сейчас `OnAttackInteractFinished` из Animation Event, повтора нет.
@@ -34,12 +33,23 @@
 - [ ] **`Creature.Awake` → `AddComponent<RagdollController>()`** — передать `RagdollControllerRagdollSettings` в `RagdollController.ragdollSettings`. Сейчас поле есть в `Creature`, но `RagdollController` его не получает (остаётся `null`).
 - [ ] **`CreatureRiding`** — `CreatureRidingRiderAttachPoint` и `CreatureRidingDismountOffset` теперь в `Creature`, но `CreatureRiding` их не получает. Нужен `Initialize(Transform attachPoint, Vector3 dismountOffset)`.
 - [ ] **`CreatureInteractable`** — `InteractionCollider` в `Creature` и `CreatureInteractable._interactionCollider` — это **два разных поля**. В `Creature.Awake` после `AddComponent<CreatureInteractable>()` нужно передать ссылку (публичный сеттер или `Initialize`).
+- [x] **Drag из сумки (LootBag) в инвентарь** — закрыто. Причина: `ForceDespawn` внутри `OnBeginDrag` при одном стаке → `EndDrag` не приходит. Фикс: `_dragSourceChestUI` вместо `ChestUI.Instance`, `RefreshUI` без `Close`/`Save`, `_despawnPending` + `Update` в `LootBag`.
+
+- [ ] **`Structure.Start` NRE** — `playerController.GetComponent<PlayerProgress>()` без проверки null; структуры спавнятся из чанков до игрока. Кэш-поле протухает при смерти игрока, используется в `Die()` и `ExecuteRadialAction`.
+- [ ] **`Corpse.GiveResource` — лут не тому игроку** — `FindGameObjectWithTag("Player")` вернёт первый объект (может быть болванчик). Брать из `context.PlayerInteraction`.
+- [ ] **`Corpse.Awake` → `UnregisterCorpse(InstanceId)`** — удаляет файл сейва, нарушение инварианта (файл только при harvest/despawn). Сейчас не стреляет — InstanceId пуст.
+- [ ] **`Corpse.CreateLootBag` дублирует `LootBagManager.CreateLootBagFromItems`** — своя сборка сумки в обход единой точки и guard'а Пункта 10.
+- [ ] **Хардкод `"player_001"`** — `CreatureTaming` (RegisterCreature, UpdateSave ×3), `CreatureKnockout.KnockOut`.
+- [ ] **`InventoryManager.MoveAllToChest` — сейв приручения не обновляется** — условие `CurrentSource is Creature`, но источник инвентаря существа — `CreatureInteractable`. Проверка не срабатывает никогда. Нужно `is CreatureInteractable` (+ `.Creature`).
+- [ ] **`CreatureKnockout.ExitKnockoutState` — `CloseInventory()` безусловно** — вызывается до проверки `!tamed`, поэтому при приручении (`FinishTaming` → `RecoverFromKnockout`) окно закрывается, хотя не должно (Пункт 11b-4).
+- [ ] **`Corpse.OnHarvestComplete` — панель не закрывается** — при разборе трупа в сумку окно остаётся открытым на уничтожаемом источнике (Пункт 11b-5).
+- [ ] **`Corpse.CreateCorpseInventory` — инвентарь создаётся в `Awake`** — у `ChestInventory.Awake` уже стоит `Data = new InventoryData(size = 12)`, и `Initialize` делает `Clear(newSize)`. Если передать существующий инвентарь — `Data.slots` сохраняются, но `size` остаётся 100. Проверить, что `Data.size` и `ChestInventory.size` не расходятся после `SetInventory`.
 
 ---
 
 ## 🔧 Доработки (мелкие, «пока руки дойдут»)
 
-*(перенесено в «Открытые баги» — см. выше)*
+_(перенесено в «Открытые баги» — см. выше)_
 
 ---
 
