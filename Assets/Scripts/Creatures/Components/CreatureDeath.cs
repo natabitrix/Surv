@@ -30,17 +30,24 @@ namespace Assets.Scripts.Creatures.Components
         {
             if (_creature == null) return;
             if (_creature.IsDead()) return;
-            
+
             _creature.Riding?.ForceDismount();
 
             _creature.SetDead();
 
-            // Закрываем инвентарь, если был открыт
-            if (ChestUIManager.Instance != null &&
-                ReferenceEquals(ChestUIManager.Instance.CurrentSource, _creature))
-            {
-                ChestUIManager.Instance.Close();
-            }
+            // ПРАВКА (Пункт 11b-3): закрываем окно по ПРАВИЛЬНОМУ источнику.
+            // Было: ReferenceEquals(CurrentSource, _creature) — не срабатывало НИКОГДА,
+            // т.к. источник инвентаря существа — CreatureInteractable, а Creature
+            // не реализует IInventorySource.
+            //удалить: if (ChestUIManager.Instance != null &&
+            //удалить:     ReferenceEquals(ChestUIManager.Instance.CurrentSource, _creature))
+            //удалить: {
+            //удалить:     ChestUIManager.Instance.Close();
+            //удалить: }
+            // Решение: при смерти панель закрывается (игрок откроет труп заново по F).
+            var interactable = _creature.Interactable;
+            if (interactable != null)
+                ChestUIManager.Instance?.CloseForDestroyedSource(interactable);
 
             // Убираем сейв приручения
             if (!string.IsNullOrEmpty(_creature.TamingInstanceId) && TamingManager.Instance != null)
@@ -49,13 +56,16 @@ namespace Assets.Scripts.Creatures.Components
                 _creature.TamingInstanceId = "";
             }
 
-            // Уничтожаем инвентарь (ChestInventory)
-            var inv = _creature.Interactable.GetInventory();
-            if (inv != null)
-            {
-                Destroy(inv);
-                _creature.Interactable.SetInventory(null);
-            }
+            // ПРАВКА (Пункт 11b-3): инвентарь НЕ уничтожаем.
+            // Труп — тот же GameObject, поэтому Corpse подхватит этот же ChestInventory
+            // (CreateCorpseInventory: get-or-add + смена saveKey). Предметы и их прочность
+            // остаются, подписка ChestUI на OnInventoryChanged не рвётся.
+            //удалить: var inv = _creature.Interactable.GetInventory();
+            //удалить: if (inv != null)
+            //удалить: {
+            //удалить:     Destroy(inv);
+            //удалить:     _creature.Interactable.SetInventory(null);
+            //удалить: }
 
             _creature.CancelInvoke();
             CreateCorpse();
@@ -133,9 +143,20 @@ namespace Assets.Scripts.Creatures.Components
 
             corpse.InitializeCorpse();
 
+            // ПРАВКА (Пункт 11b-3): явно передаём инвентарь существа трупу.
+            // Обязательно ДО RemoveAliveComponentsFromCreatureCorpse — она уничтожает
+            // CreatureInteractable, и после неё взять инвентарь будет неоткуда.
+            // Если инвентаря не было (дикое существо) — CreateCorpseInventory создаст новый.
+            var aliveInventory = _creature.Interactable != null ? _creature.Interactable.GetInventory() : null;
+            if (aliveInventory != null)
+                corpse.SetInventory(aliveInventory);
+
             // ПРАВКА (Пункт 11b): размер больше не передаётся — берётся из GameSettings внутри
             //удалить: corpse.CreateCorpseInventory("CreatureCorpse", 100);
             corpse.CreateCorpseInventory("CreatureCorpse");
+
+            // Бонусный лут из inventoryLootTable докладывается ПОВЕРХ содержимого существа
+            // (может не выпасть вовсе). AddItemAnywhere не затирает существующие стаки.
             corpse.PopulateInventoryFromLootTable();
 
             if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
@@ -147,7 +168,7 @@ namespace Assets.Scripts.Creatures.Components
                     "world",
                     creatureId
                 );
-                
+
                 CorpseManager.Instance.RemoveAliveComponentsFromCreatureCorpse(_creature.gameObject);
             }
 
