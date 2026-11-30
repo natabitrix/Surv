@@ -382,7 +382,8 @@ namespace Assets.Scripts.Creatures
             if (_data == null || _taming == null) return;
 
             if (!IsAlive()) return;
-            if (IsSinglePlayerLoading()) return; ;
+            if (IsSinglePlayerLoading()) return; 
+            if (DieManually) Die();
 
             // === Torpor: убывает всегда, даже в нокауте ===
             if (torpor > 0f)
@@ -438,7 +439,7 @@ namespace Assets.Scripts.Creatures
             if (_wildAI != null) _wildAI.Tick();
             UpdateAnimation();
 
-            if (DieManually) Die();
+            
         }
 
         public void SetTarget(Transform target)
