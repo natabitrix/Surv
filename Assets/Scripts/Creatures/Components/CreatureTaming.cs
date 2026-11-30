@@ -2,6 +2,7 @@
 using UnityEngine;
 using Assets.Scripts.UI.Notifications;
 using Assets.Scripts.Creatures.Taming;
+using Assets.Scripts.InventorySystem;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -134,6 +135,12 @@ namespace Assets.Scripts.Creatures.Components
                 _creature.TamingInstanceId = "";
             }
 
+            // ПРАВКА (Пункт 11b-4): окно закрываем всегда — существо стало диким,
+            // доступ к инвентарю потерян. CloseForDestroyedSource работает без LocalPlayer.
+            ChestUIManager.Instance?.CloseForDestroyedSource(_creature.Interactable);
+
+            // Стал диким — инвентарь удаляется ВМЕСТЕ с содержимым.
+            // Сумка не создаётся, вещи не выпадают (решение по 11b-4).
             var inv = _creature.Interactable.GetInventory();
             if (inv != null)
             {

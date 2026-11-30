@@ -175,12 +175,15 @@ namespace Assets.Scripts.UI
         // === TOGGLE PANELS ===
         private void PanelMode(bool on = false)
         {
-            _isInventoryOpened = on;
-            // _playerController.LockCameraOnEsc = on;
+            // ПРАВКА (Пункт 11b-7): _isInventoryOpened убран — PanelMode зовётся
+            // и из OpenRadialMenu/CloseRadialMenu, где инвентарь не открыт.
+            // Флаг выставляют OpenOtherInventory / CloseInventoryPanel.
+            //удалить: _isInventoryOpened = on;
+
             if (PlayerController.LocalPlayer != null)
                 PlayerController.LocalPlayer.LockCamera = on;
 
-            _input.SetCursorVisible(on);
+            _input?.SetCursorVisible(on);
         }
 
         public bool IsInventoryOpened() => _isInventoryOpened;
@@ -212,12 +215,32 @@ namespace Assets.Scripts.UI
 
             if (_inventoryManager.Equipment != null)
             {
+                _inventoryManager.Equipment.OnEquipped -= RefreshPreview;
+                _inventoryManager.Equipment.OnUnequipped -= RefreshPreview;
+
                 _inventoryManager.Equipment.OnEquipped += RefreshPreview;
                 _inventoryManager.Equipment.OnUnequipped += RefreshPreview;
             }
 
-            _input.OnInteractTriggered += _inventoryManager.UseSelectedSlot;
-            _input.OnInteractStopPressed += _itemUsageRouter.OnUseItemFinished;
+            if (_input != null && _inventoryManager != null)
+            {
+                _input.OnInteractTriggered -= _inventoryManager.UseSelectedSlot;
+                _input.OnInteractTriggered += _inventoryManager.UseSelectedSlot;
+            }
+
+            if (_input != null && _itemUsageRouter != null)
+            {
+                _input.OnInteractStopPressed -= _itemUsageRouter.OnUseItemFinished;
+                _input.OnInteractStopPressed += _itemUsageRouter.OnUseItemFinished;
+            }
+
+            // ПРАВКА (Пункт 11b-7): OpenPlayerInventory сам выставляет флаг.
+            // PanelMode больше НЕ меняет _isInventoryOpened, потому что используется
+            // и для радиального меню.
+            _isInventoryOpened = true;
+            PanelMode(true);
+
+
         }
 
         // Открытие чужого инвентаря (сундука)
@@ -333,14 +356,16 @@ namespace Assets.Scripts.UI
             if (_previewManager != null) _previewManager.ClosePreview();
             if (_tooltipManager != null) _tooltipManager.HideTooltip();
 
-            if (_inventoryManager.Equipment != null)
+            if (_inventoryManager != null && _inventoryManager.Equipment != null)
             {
                 _inventoryManager.Equipment.OnEquipped -= RefreshPreview;
                 _inventoryManager.Equipment.OnUnequipped -= RefreshPreview;
             }
 
-            _input.OnInteractTriggered -= _inventoryManager.UseSelectedSlot;
-            _input.OnInteractStopPressed -= _itemUsageRouter.OnUseItemFinished;
+            if (_input != null && _inventoryManager != null)
+                _input.OnInteractTriggered -= _inventoryManager.UseSelectedSlot;
+            if (_input != null && _itemUsageRouter != null)
+                _input.OnInteractStopPressed -= _itemUsageRouter.OnUseItemFinished;
 
             _isInventoryOpened = false;
             PanelMode(false);
@@ -367,18 +392,30 @@ namespace Assets.Scripts.UI
         }
 
         // Закрытие всех панелей
+        // ДОБАВЛЕНО (Пункт 11b-7): защита от рекурсии
+        // CloseAllPanels → ChestUIManager.Close → CloseInternal → CloseAllPanels
+        private bool _isClosingAllPanels = false;
+
         public void CloseAllPanels()
         {
-            // ПРАВКА (Пункт 11b): убран вызов ChestUIManager.Close().
-            // Была рекурсия: CloseAllPanels → ChestUIManager.Close → CloseInternal → CloseAllPanels.
-            // Гасилась только порядком сброса CurrentSource. Теперь менеджер сам зовёт
-            // CloseAllPanels после закрытия своего окна — обратный вызов не нужен.
-            //удалить: ChestUIManager.Instance?.Close();
+            if (_isClosingAllPanels) return;
+            _isClosingAllPanels = true;
+            try
+            {
+                // ПРАВКА (Пункт 11b-7): возвращаем вызов менеджера.
+                // Без него кнопка "Закрыть" скрывала UI, но CurrentSource оставался,
+                // OnInventoryClosed не вызывался (анимация сундука не играла),
+                // слоты не сбрасывались -> следующее открытие пустое.
+                ChestUIManager.Instance?.Close();
 
-            CloseInventoryPanel();
-            CloseEngramsPanel();
-            //удалить: CloseChestPanel();   // дублировал Close() + отписки; см. ниже
-            PanelMode(false);
+                CloseInventoryPanel();
+                CloseEngramsPanel();
+                PanelMode(false);
+            }
+            finally
+            {
+                _isClosingAllPanels = false;
+            }
         }
 
         // Переключение инвентаря по клавише
@@ -389,13 +426,24 @@ namespace Assets.Scripts.UI
                 if (!_isInventoryOpened)
                 {
                     OpenPlayerInventory();
-                    PanelMode(true);
+                    // PanelMode(true);
                 }
                 else
                 {
-                    CloseInventoryPanel();
-                    CloseEngramsPanel();
-                    PanelMode(false);
+                    // ПРАВКА (Пункт 11b-7): единая точка закрытия всех панелей.
+                    // CloseAllPanels сам закрывает ChestUIManager, если открыт чужой инвентарь.
+                    CloseAllPanels();
+
+                    //удалить: if (ChestUIManager.Instance != null && ChestUIManager.Instance.IsOpened)
+                    //удалить: {
+                    //удалить:     ChestUIManager.Instance.Close();
+                    //удалить: }
+                    //удалить: else
+                    //удалить: {
+                    //удалить:     CloseInventoryPanel();
+                    //удалить:     CloseEngramsPanel();
+                    //удалить:     PanelMode(false);
+                    //удалить: }
                 }
                 _input.ResetOpenInventory();
             }

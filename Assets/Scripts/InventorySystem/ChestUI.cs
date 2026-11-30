@@ -205,6 +205,9 @@ namespace Assets.Scripts.InventorySystem
             }
 
             CreateChestSlots();
+            
+            // ПРАВКА (Пункт 11b-7): гарантированная отрисовка после биндинга.
+            RefreshUI();
         }
 
         /// <summary>

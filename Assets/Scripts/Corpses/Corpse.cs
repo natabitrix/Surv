@@ -377,10 +377,9 @@ namespace Assets.Scripts.Corpses
 
         public void CloseInventory()
         {
-            if (_isOpen && ChestUIManager.Instance != null)
-            {
-                ChestUIManager.Instance.Close();
-            }
+            // ПРАВКА (Пункт 11b-7): без проверки _isOpen — см. ChestController.Close
+            //удалить: if (_isOpen && ChestUIManager.Instance != null)
+            ChestUIManager.Instance?.Close();
         }
 
         // ==========================================
@@ -503,6 +502,11 @@ namespace Assets.Scripts.Corpses
             if (_isDepleted) return;
             _isDepleted = true;
             IsHarvested = true;
+
+            // ПРАВКА (Пункт 11b-5): труп будет уничтожен через 0.5 сек —
+            // закрываем окно СРАЗУ, а не в OnDestroy. Иначе игрок полсекунды
+            // дёргает слоты источника, который вот-вот исчезнет.
+            ChestUIManager.Instance?.CloseForDestroyedSource(this);
 
             if (animator != null) animator.SetTrigger("BreakLast");
             shatterer?.LastBreak();

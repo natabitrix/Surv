@@ -38,10 +38,10 @@ MonoBehaviour:
   tamablePassive: 0
   tamingFoodPreferences:
   - food: {fileID: 11400000, guid: 1ad4a3a8b65eb0d41bd64511934ea685, type: 2}
-    progressAmount: 33.5
+    progressAmount: 10
   - food: {fileID: 11400000, guid: d074beec7ca2de648b8d9355bad2d8cd, type: 2}
     progressAmount: 100
-  torporRecoveryRate: 1
+  torporRecoveryRate: 2
   foodDrainRateKnockedOut: 2
   foodDrainRateTamed: 0.1
   foodEatThresholdPercent: 0.9

@@ -203,7 +203,8 @@ namespace Assets.Scripts.Player
                 float dist = Vector3.Distance(transform.position, mb.transform.position);
                 if (dist > _radialMenuMaxDistance)   // или отдельный порог
                 {
-                    _panelsController.CloseAllPanels();
+                    // ПРАВКА (Пункт 11b-7): было CloseAllPanels — не уведомляло менеджер
+                    ChestUIManager.Instance?.Close();
                 }
             }
         }
@@ -350,17 +351,26 @@ namespace Assets.Scripts.Player
 
         private void HandleTargetInventory()
         {
+
+            if (_panelsController != null && _panelsController.IsInventoryOpened())
+            {
+                _panelsController.CloseAllPanels();
+                return;
+            }
+
             // Верхом — F открывает инвентарь оседланного существа без анимации
             if (_playerController != null && _playerController.IsMounted)
             {
+                // ПРАВКА (Пункт 11b-7): окно открыто -> F закрывает БЕЗ поиска цели
+                // и БЕЗ анимации открытия. Раньше триггер OpenInventory играл и на закрытии.
+                // if (_panelsController != null && _panelsController.IsInventoryOpened())
+                // {
+                //     ChestUIManager.Instance?.Close();
+                //     return;
+                // }
+
                 var mount = _playerController.RidingController?.CurrentMount;
                 if (mount == null) return;
-
-                if (_panelsController != null && _panelsController.IsInventoryOpened())
-                {
-                    _panelsController.CloseAllPanels();
-                    return;
-                }
 
                 var creatureInteractable = mount.GetComponent<CreatureInteractable>();
                 if (creatureInteractable != null)
@@ -489,14 +499,23 @@ namespace Assets.Scripts.Player
                 return;
             }
 
-            // ВЕТКА ЗАКРЫТИЯ 
-            if (target.HasInventory() && _panelsController != null && _panelsController.IsInventoryOpened())
+            // ВЕТКА ЗАКРЫТИЯ
+            // ПРАВКА (Пункт 11b-7): одна точка закрытия. Раньше тут были
+            // CloseAllPanels + ручные chest.Close()/corpse.CloseInventory(),
+            // и для CreatureInteractable ветки не было вовсе -> CurrentSource залипал.
+            if (_panelsController != null && _panelsController.IsInventoryOpened())
             {
-                _panelsController.CloseAllPanels();
-                if (target is ChestController chest) chest.Close();
-                if (target is Corpse corpse) corpse.CloseInventory();
+                ChestUIManager.Instance?.Close();
                 return;
             }
+
+            //удалить: if (target.HasInventory() && _panelsController != null && _panelsController.IsInventoryOpened())
+            //удалить: {
+            //удалить:     _panelsController.CloseAllPanels();
+            //удалить:     if (target is ChestController chest) chest.Close();
+            //удалить:     if (target is Corpse corpse) corpse.CloseInventory();
+            //удалить:     return;
+            //удалить: }
 
             // ВЕТКА ОТКРЫТИЯ
             var context = new InteractContext
@@ -509,8 +528,9 @@ namespace Assets.Scripts.Player
 
             target.Interact(context);
 
-            if (target.HasInventory() && _panelsController != null)
-                _panelsController.OpenOtherInventory();
+            //удалить: if (target.HasInventory() && _panelsController != null)
+            //удалить:     _panelsController.OpenOtherInventory();
+            // OpenOtherInventory вызывает ChestUIManager.Open — дубль давал второй вызов.
 
         }
 

@@ -94,10 +94,7 @@ namespace Assets.Scripts.Creatures.Components
 
         public void CloseInventory()
         {
-            if (_isOpen && ChestUIManager.Instance != null)
-            {
-                ChestUIManager.Instance.Close();
-            }
+            ChestUIManager.Instance?.Close();
         }
 
         public void ToggleInventory()

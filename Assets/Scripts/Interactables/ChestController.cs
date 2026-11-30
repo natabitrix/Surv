@@ -38,12 +38,16 @@ namespace Assets.Scripts.Interactables
 
         public void OnInventoryOpened()
         {
+            // ПРАВКА (Пункт 11b-7): идемпотентность — иначе пара open/close в одном кадре
+            // оставляет модель сундука открытой при закрытом UI.
+            if (_isOpen) return;
             _isOpen = true;
             if (chestAnim != null) chestAnim.SetTrigger("open");
         }
 
         public void OnInventoryClosed()
         {
+            if (!_isOpen) return;
             _isOpen = false;
             if (chestAnim != null) chestAnim.SetTrigger("close");
         }
@@ -68,10 +72,14 @@ namespace Assets.Scripts.Interactables
 
         public void Close()
         {
-            if (_isOpen && ChestUIManager.Instance != null)
-            {
-                ChestUIManager.Instance.Close();
-            }
+            // ПРАВКА (Пункт 11b-7): решение о закрытии принимает МЕНЕДЖЕР, а не локальный _isOpen.
+            // _isOpen расходился с CurrentSource при реентерабельном Open→CloseAllPanels→Close,
+            // после чего закрыть окно было нельзя ни с F, ни с кнопки.
+            //удалить: if (_isOpen && ChestUIManager.Instance != null)
+            //удалить: {
+            //удалить:     ChestUIManager.Instance.Close();
+            //удалить: }
+            ChestUIManager.Instance?.Close();
         }
 
         private void OnDestroy()

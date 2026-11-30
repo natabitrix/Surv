@@ -127,16 +127,32 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature.TryGetComponent<Corpse>(out var corpse))
                 corpse.enabled = false;
 
-            if (_creature.TryGetComponent<RadialMenu>(out var menu))
-                menu.enabled = false;
+            // ПРАВКА (Пункт 11b-4): окно закрывается при ЛЮБОЙ смене состояния существа
+            // (приручился / проснулся диким). Игрок откроет заново по F.
+            // CloseForDestroyedSource, а не CloseInventory(): работает при LocalPlayer == null
+            // (выгрузка мира, смерть игрока) и не тронет окно, открытое на другом источнике.
+            // Закрытие ДО Destroy(inv) — иначе UI останется на мёртвых данных.
+            ChestUIManager.Instance?.CloseForDestroyedSource(_creature.Interactable);
 
-            _creature.Interactable.CloseInventory();
+            //удалить: _creature.Interactable.CloseInventory();
 
-            if (!_creature.tamed && _creature.Interactable.GetInventory() != null)
+            // Стал диким — инвентарь удаляется ВМЕСТЕ с содержимым.
+            // Ничего не выпадает, сумка не создаётся (решение по 11b-4).
+            if (!_creature.tamed)
             {
-                Destroy(_creature.Interactable.GetInventory());
-                _creature.Interactable.SetInventory(null);
+                var inv = _creature.Interactable.GetInventory();
+                if (inv != null)
+                {
+                    Destroy(inv);
+                    _creature.Interactable.SetInventory(null);
+                }
             }
+
+            //удалить: if (!_creature.tamed && _creature.Interactable.GetInventory() != null)
+            //удалить: {
+            //удалить:     Destroy(_creature.Interactable.GetInventory());
+            //удалить:     _creature.Interactable.SetInventory(null);
+            //удалить: }
         }
 
         // ==========================================

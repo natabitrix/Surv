@@ -85,6 +85,9 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
 
+// ВРЕМЕННО в ChestUIManager.Open, самой первой строкой после guard'ов
+Debug.Log($"[Open] ENTER source={source.GetType().Name}, CurrentSource={(CurrentSource?.GetType().Name ?? "null")}");
+
             //удалить: if (CurrentSource == source)
             //удалить: {
             //удалить:     Debug.Log("[ChestUIManager.Open] Если уже открыт этот же — закрываем (toggle)");
@@ -110,11 +113,27 @@ namespace Assets.Scripts.InventorySystem
             CurrentSource = source;
             source.OnInventoryOpened();
 
-            // === НОВОЕ: открыть панель инвентаря в UI ===
+            // // ПРАВКА (Пункт 11b-7): панель открываем ДО установки CurrentSource.
+            // // OpenOtherInventory может вызвать CloseAllPanels → Close() обратно;
+            // // раньше это происходило ПОСЛЕ установки CurrentSource и закрывало
+            // // только что открытый инвентарь (отсюда "через одно открытие").
+            // if (PanelsUIController.Instance != null)
+            // {
+            //     PanelsUIController.Instance.OpenOtherInventory();
+            // }
+
+            // _chestUI.OpenWith(source.GetInventory(), source);
+            // CurrentSource = source;
+            // source.OnInventoryOpened();
+
             if (PanelsUIController.Instance != null)
             {
                 PanelsUIController.Instance.OpenOtherInventory();
             }
+
+// и в конце метода
+Debug.Log($"[Open] EXIT CurrentSource={(CurrentSource?.GetType().Name ?? "null")}, chestUI.Data={( _chestUI?.Data != null ? _chestUI.Data.slots.Count.ToString() : "null")}");
+
         }
 
         /// <summary>
