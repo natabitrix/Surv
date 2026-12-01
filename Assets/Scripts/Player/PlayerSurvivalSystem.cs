@@ -66,6 +66,8 @@ namespace Assets.Scripts.Player
         public float MaxWeight => _progress?.GetMaxValue(StatType.Weight) ?? 100f;
         public float MaxTorpor => _progress?.GetMaxValue(StatType.Torpor) ?? 100f;
 
+        public bool IsAlive() => !_isDead && _health > 0;
+
         private bool _isDead = false;
         public bool DieManually = false;
 
@@ -376,6 +378,10 @@ namespace Assets.Scripts.Player
             if (pc.TryGetComponent<ItemHandler>(out var handler)) handler.enabled = active;
             if (pc.TryGetComponent<PlayerInput>(out var input)) input.enabled = active;
             if (pc.TryGetComponent<PlayerInputHandler>(out var inputHandler)) inputHandler.enabled = active;
+
+            if (pc.TryGetComponent<PlayerAimingSystem>(out var aimingSyste)) aimingSyste.enabled = active;
+            if (pc.TryGetComponent<RidingController>(out var ridingController)) ridingController.enabled = active;
+
             if (pc.TryGetComponent<CharacterController>(out var cc)) cc.enabled = active;
             // pc.gameObject.SetActive(active);
             // ДОБАВЛЕНО (Шаг 3.4c): скрываем только визуал, не трогая корутины/системы

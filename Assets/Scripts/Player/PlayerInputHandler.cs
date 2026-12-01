@@ -127,6 +127,10 @@ namespace Assets.Scripts.Player
 
         private void OnDisable()
         {
+            // ПРАВКА (11c-7): Не отключаем Actions, если это не LocalPlayer.
+            // Иначе смерть болванчика отключит ввод для всех игроков.
+            if (!IsLocalPlayer()) return;
+            
             _interactAction.action.Disable();
             _interactAction.action.started -= OnInteractStarted;
             _interactAction.action.canceled -= OnInteractCanceled;
@@ -154,6 +158,11 @@ namespace Assets.Scripts.Player
         private void OnInteractStarted(InputAction.CallbackContext context)
         {
             if (!IsLocalPlayer()) return;
+
+            // ПРАВКА (11c-6): Если игрок мертв — игнорируем ввод
+            var survival = GetComponent<PlayerSurvivalSystem>();
+            if (survival != null && !survival.IsAlive()) return;
+
             OnInteractPressed.Invoke();
             TriggerInteract();
             _repeatInteractCoroutine = StartCoroutine(RepeatInteract());
@@ -169,9 +178,11 @@ namespace Assets.Scripts.Player
 
         private void OnTargetInventoryStarted(InputAction.CallbackContext context)
         {
-            var pc = GetComponent<PlayerController>();
-
             if (!IsLocalPlayer()) return;
+
+            // ПРАВКА (11c-6): Если игрок мертв — игнорируем ввод
+            var survival = GetComponent<PlayerSurvivalSystem>();
+            if (survival != null && !survival.IsAlive()) return;
 
             OnTargetInventoryPressed?.Invoke();
         }
@@ -267,6 +278,16 @@ namespace Assets.Scripts.Player
         {
             if (!IsLocalPlayer()) return;
 
+            // ПРАВКА (11c-6): Если мертв — обнуляем ввод и выходим
+            var survival = GetComponent<PlayerSurvivalSystem>();
+            if (survival != null && !survival.IsAlive())
+            {
+                move = Vector2.zero;
+                look = Vector2.zero;
+                attack = false;
+                return;
+            }
+
             _isPanelOpened = _panelsController != null && _panelsController.IsPanelOpened();
             _isPauseOpened = _pauseManager != null && _pauseManager.IsPauseOpened();
             bool isDeathOpened = DeathScreenManager.Instance != null
@@ -285,18 +306,6 @@ namespace Assets.Scripts.Player
                 attack = false;
             }
 
-            // ⚠️ УБРАН блок, который дёргал SetCursorVisible каждый кадр. ????
-            // Курсором управляют PauseManager / DeathScreenManager / PanelsUIController.
-
-            // if (_attackPressedThisFrame &&
-            //     !isUIOpened &&
-            //     Application.isFocused &&
-            //     !IsPointerOverUI())
-            // {
-            //     LockCamera(false);
-            //     SetCursorVisible(false);
-            // }
-
             // --- Хотбар ---
             HandleHotbarInput();
         }
@@ -306,6 +315,10 @@ namespace Assets.Scripts.Player
 
             if (_isPauseOpened)
             {
+                // ПРАВКА (11c-6): Если игрок мертв — игнорируем ввод
+                var survival = GetComponent<PlayerSurvivalSystem>();
+                if (survival != null && !survival.IsAlive()) return;
+
                 StopAllHotbarRepeats();
                 return;
             }

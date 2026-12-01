@@ -245,6 +245,17 @@ namespace Assets.Scripts.Player
         // Зажимаем E
         private void HandleInteractStarted()
         {
+            // ПРАВКА (11c-4): Диагностика потери атаки
+            if (PlayerController.LocalPlayer == null)
+                Debug.LogWarning("[PlayerInteraction] LocalPlayer is NULL!");
+
+            if (PlayerController.LocalPlayer != null && !PlayerController.LocalPlayer.enabled)
+                Debug.LogWarning("[PlayerInteraction] LocalPlayer is DISABLED!");
+
+            // ПРАВКА (11c-3): если LocalPlayer отключен (умер), игнорируем ввод
+            if (PlayerController.LocalPlayer == null || !PlayerController.LocalPlayer.enabled)
+                return;
+
             // В инвентаре мир не трогаем
             // if (_panelsController != null && _panelsController.IsInventoryOpened())
             if (_panelsController != null && _panelsController.IsPanelOpened())

@@ -239,6 +239,9 @@ namespace Assets.Scripts.UI
 
         public void SetPlusButtonInteractable(bool interactable)
         {
+            // ПРАВКА (Пункт 11c-2): защита от MissingReferenceException
+            if (plusButton == null) return;
+            
             plusButton.interactable = interactable;
         }
 

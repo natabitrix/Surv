@@ -253,7 +253,8 @@ namespace Assets.Scripts.InventorySystem
         // Инициализация строк характеристик в UI
         private void InitializeStatRows()
         {
-            if (statRowPrefab == null || StatRowsContainer == null) return;
+
+            if (statRowPrefab == null || StatRowsContainer == null || PlayerController.LocalPlayer != GetComponent<PlayerController>()) return;
 
             foreach (Transform child in StatRowsContainer.transform)
                 Destroy(child.gameObject);

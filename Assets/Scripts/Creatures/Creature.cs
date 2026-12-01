@@ -289,14 +289,17 @@ namespace Assets.Scripts.Creatures
 
             _agent = GetComponent<NavMeshAgent>();
 
-            if (playerController != null)
+            // ПРАВКА (Пункт 11c-1): ищем ТОЛЬКО LocalPlayer, а не первый попавшийся тег.
+            // Иначе существа привязываются к болванчику (player_002), если он загружается первым.
+            var localPlayer = PlayerController.LocalPlayer;
+            if (localPlayer != null)
             {
-                _playerTransform = playerController.transform;
+                _playerTransform = localPlayer.transform;
             }
-            else if (_playerTransform == null)
+            else
             {
-                GameObject player = GameObject.FindGameObjectWithTag("Player");
-                if (player != null) _playerTransform = player.transform;
+                Debug.LogWarning($"[Creature.Awake] LocalPlayer ещё не назначен для {gameObject.name}. Будет использован fallback при первом Update.");
+                // Не ищем по тегу! Ждём, пока LocalPlayer появится.
             }
 
             // подсистемы создаём в Awake — TamingManager.SpawnFromData
@@ -381,6 +384,16 @@ namespace Assets.Scripts.Creatures
             // ДОБАВЛЕНО (Шаг 3.5c): данные ещё не загружены (Start не отработал) — пропускаем кадр
             if (_data == null || _taming == null) return;
 
+            // // ПРАВКА (11c-1): если ссылка на игрока всё ещё null, пробуем взять LocalPlayer
+            // if (_playerTransform == null)
+            // {
+            //     var lp = PlayerController.LocalPlayer;
+            //     if (lp != null) _playerTransform = lp.transform;
+            // }
+
+            // Обновляем цель (ближайший живой игрок)
+            UpdatePlayerTarget();
+
             if (!IsAlive()) return;
             if (IsSinglePlayerLoading()) return; 
             if (DieManually) Die();
@@ -442,6 +455,28 @@ namespace Assets.Scripts.Creatures
             
         }
 
+        // Вместо простого _playerTransform = LocalPlayer.transform;
+        private void UpdatePlayerTarget()
+        {
+            Transform closest = null;
+            float minDist = float.MaxValue;
+
+            // Ищем среди ВСЕХ игроков (и LocalPlayer, и болванчики)
+            foreach (var player in PlayerController.AllPlayers)
+            {
+                if (player == null || !player.IsAlive()) continue; // Пропускаем мертвых
+
+                float dist = Vector3.Distance(transform.position, player.transform.position);
+                if (dist < minDist)
+                {
+                    minDist = dist;
+                    closest = player.transform;
+                }
+            }
+
+            _playerTransform = closest;
+        }
+        
         public void SetTarget(Transform target)
         {
             _playerTransform = target;

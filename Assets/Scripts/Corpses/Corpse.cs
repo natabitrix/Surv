@@ -21,7 +21,7 @@ namespace Assets.Scripts.Corpses
 
         [Header("Inventory")]
         [SerializeField] private ChestInventory _inventory;
-        private bool _isOpen = false;
+        // private bool _isOpen = false;
 
         public LootEntry[] inventoryLootTable;
 
@@ -182,15 +182,8 @@ namespace Assets.Scripts.Corpses
         /// </summary>
         public void SetInventory(ChestInventory inventory) => _inventory = inventory;
 
-        public void OnInventoryOpened()
-        {
-            _isOpen = true;
-        }
-
-        public void OnInventoryClosed()
-        {
-            _isOpen = false;
-        }
+        public void OnInventoryOpened() { }
+        public void OnInventoryClosed() { }
 
         public void Interact(InteractContext context)
         {

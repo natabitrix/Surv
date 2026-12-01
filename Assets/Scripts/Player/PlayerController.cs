@@ -59,6 +59,8 @@ namespace Assets.Scripts.Player
         public Vector2 LookInput => _input != null ? _input.look : Vector2.zero;
         public bool IsMounted { get; private set; } = false;
         public bool SprintInput => _input != null ? _input.sprint : false;
+        
+        public bool IsAlive() => _survivalSystem.IsAlive();
 
         public void SetMounted(bool mounted)
         {

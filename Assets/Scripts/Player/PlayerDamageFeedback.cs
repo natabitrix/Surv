@@ -92,6 +92,14 @@ namespace Assets.Scripts.Player
 
         private void HandlePlayerDamaged(float damage)
         {
+            // ПРАВКА (Пункт 11c-1): показываем фидбек только если это LocalPlayer.
+            // Иначе при ударе по болванчику краснота появляется у тебя на экране.
+            if (PlayerController.LocalPlayer != null && 
+                PlayerController.LocalPlayer.GetComponent<PlayerSurvivalSystem>() != this._survivalSystem)
+            {
+                return; 
+            }
+            
             // 1. Тряска камеры
             if (_impulseSource != null)
             {
