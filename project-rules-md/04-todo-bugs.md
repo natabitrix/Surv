@@ -116,3 +116,5 @@ _(перенесено в «Открытые баги» — см. выше)_
 - [x] **F не закрывал инвентарь, если смотреть в сторону.** Закрыто (11b-7): `HandleTargetInventory` теперь проверяет `IsInventoryOpened()` до рейкаста.
 - [x] **Анимация открытия играла при закрытии инвентаря.** Закрыто (11b-7): ранний выход в `HandleTargetInventory`.
 - [x] **Tab/Esc перестали закрывать собственный инвентарь.** Закрыто (11b-7): `OpenPlayerInventory` теперь сам выставляет флаг `_isInventoryOpened`.
+- [x] **`Corpse.CreateLootBag` теряет прочность** — закрыто (11b-6): переход на `LootBagManager.CreateLootBagFromItems`, передача `currentDurability`.
+- [x] **`Corpse.CreateLootBag` дублирует `LootBagManager.CreateLootBagFromItems`** — закрыто (11b-6): удалена ручная сборка сумки, используется единая точка входа.

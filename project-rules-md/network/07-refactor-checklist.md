@@ -31,7 +31,8 @@
       **Решение по 11b-2 (отменено):** вместо ретаргета источника — закрыть окно и переиспользовать тот же `ChestInventory`. Обоснование: труп — тот же GameObject, что и существо, поэтому «переезд» = `SetInventory` + смена `saveKey`, без копирования предметов. Вариант «уничтожить и создать заново» теряет прочность (`Corpse.CreateLootBag` уже так делает: `AddItemAnywhere(slot.item, slot.count)` без `durability`). Ретаргет посреди drag&drop ломает `GetSlot`.
       **Сделано (Пункт 11b-3):** `CreatureDeath.Die` — закрытие окна по правильному источнику (`CloseForDestroyedSource(interactable)`) вместо неработавшего `ReferenceEquals(CurrentSource, _creature)`; `Destroy(inv)` + `SetInventory(null)` убраны (закомментированы `//удалить`), инвентарь остаётся на GameObject и подхватывается трупом. `CreateCorpse` — явная передача `corpse.SetInventory(aliveInventory)` **до** `RemoveAliveComponentsFromCreatureCorpse` (она уничтожает `CreatureInteractable`). `PopulateInventoryFromLootTable()` сохранён.
       **Сделано (Пункт 11b-7):** Устранён рассинхрон состояния окна. Источники закрываются через менеджер безусловно; F закрывает без поиска цели; кнопка «Закрыть» корректно уведомляет менеджер (защита от рекурсии через флаг); анимация открытия не играет при закрытии. Исправлено поведение Tab/Esc для собственного инвентаря.
-      
+      **Сделано (Пункт 11b-6):** Трупы создают сумки через `LootBagManager.CreateLootBagFromItems`. Прочность предметов сохраняется. Устранено дублирование логики и нарушение сетевого guard'а.
+
 ### Урон и смерть (из `02-audit-damage.md`)
 
 - [ ] `Creature.TakeDamage` — сделать `internal`, вход только через серверный `RequestAttack`.

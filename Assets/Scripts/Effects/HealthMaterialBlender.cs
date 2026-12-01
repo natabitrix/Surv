@@ -38,7 +38,7 @@ public class HealthMaterialBlender : MonoBehaviour
     private void Awake()
     {
         _entity = GetComponent<Creature>();
-        if (_entity == null) return;
+        if (_entity == null) {Debug.LogError($"HealthMaterialBlender нет Creature на {gameObject.name}"); return;}
 
         // if (targetRenderer == null) targetRenderer = GetComponent<Renderer>();
         targetRenderer = GetComponentInChildren<Renderer>();

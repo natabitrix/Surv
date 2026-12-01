@@ -52,7 +52,6 @@ namespace Assets.Scripts.Corpses
         public int maxHarvestHits = 5;
 
         private float _corpseDisappearTime = 300f;
-        private GameObject _lootBagPrefab;
 
         [Header("Persistence")]
         public string InstanceId { get; set; }
@@ -123,10 +122,8 @@ namespace Assets.Scripts.Corpses
             if (hitDecaler == null) hitDecaler = GetComponent<HitDecaler>();
 
             if (CorpseManager.Instance != null && !string.IsNullOrEmpty(InstanceId))
-            {
                 CorpseManager.Instance.UnregisterCorpse(InstanceId);
-                _lootBagPrefab = CorpseManager.Instance.LootBagPrefab;
-            }
+
 
         }
 
@@ -497,7 +494,8 @@ namespace Assets.Scripts.Corpses
             }
         }
 
-        private void OnHarvestComplete()
+        [ContextMenu("TEST: Завершить разбор трупа (создать сумку)")]
+        public void OnHarvestComplete()
         {
             if (_isDepleted) return;
             _isDepleted = true;
@@ -512,8 +510,7 @@ namespace Assets.Scripts.Corpses
             shatterer?.LastBreak();
 
             bool hasLoot = HasLootInInventory();
-
-            if (hasLoot && _lootBagPrefab != null)
+            if (hasLoot)
             {
                 CreateLootBag();
             }
@@ -547,45 +544,48 @@ namespace Assets.Scripts.Corpses
 
         private void CreateLootBag()
         {
-            if (_lootBagPrefab == null)
-            {
-                Debug.LogWarning("[Corpse] LootBag префаб не назначен!");
-                return;
-            }
-
-            GameObject bagGO = Instantiate(_lootBagPrefab, transform.position, Quaternion.identity);
-            bagGO.name = $"LootBag_{_corpseName}";
-
-            ChestInventory bagInventory = bagGO.AddComponent<ChestInventory>();
+            // Собираем список предметов с учетом прочности
+            var items = new List<(Item item, int count, float durability)>();
 
             if (_inventory?.Data?.slots != null)
             {
-                string saveKey = $"LootBag_{_corpseName}_{System.Guid.NewGuid().ToString().Substring(0, 8)}";
-                bagInventory.Initialize(_inventory.Data.slots.Count, saveKey);
+                Debug.Log($"[Corpse.CreateLootBag] Проверяю {_inventory.Data.slots.Count} слотов.");
                 foreach (var slot in _inventory.Data.slots)
                 {
                     if (!slot.IsEmpty && slot.item != null)
                     {
-                        bagInventory.Data.AddItemAnywhere(slot.item, slot.count);
+                        // Debug.Log($"[Corpse.CreateLootBag] Нашел предмет: {slot.item.itemName}, кол-во: {slot.count}, прочность: {slot.currentDurability}");
+                        items.Add((slot.item, slot.count, slot.currentDurability));
                     }
                 }
             }
+            // else
+            // {
+            //     Debug.LogError("[Corpse.CreateLootBag] _inventory или Data равны null!");
+            // }
 
-            var lootBag = bagGO.GetComponent<LootBag>();
-            if (lootBag != null)
-            {
-                lootBag.Initialize(bagInventory, _corpseDisappearTime, lootBag);
+            // Debug.Log($"[Corpse.CreateLootBag] Итого собрано предметов для переноса: {items.Count}");
 
-                if (LootBagManager.Instance != null)
-                {
-                    LootBagManager.Instance.RegisterLootBag(bagGO, "world");
-                }
-            }
-            else
+            if (items.Count == 0)
             {
-                Debug.LogWarning("[Corpse] На префабе сумки нет компонента LootBag!");
-                Destroy(bagGO);
+                // Debug.LogWarning("[Corpse.CreateLootBag] Список пуст, сумка не будет создана.");
+                return;
             }
+
+            // ПРАВКА (Пункт 11b-6): используем единую точку создания сумки.
+            string instanceId = LootBagManager.Instance?.CreateLootBagFromItems(
+                items,
+                transform.position,
+                OwnerPlayerId
+            );
+
+            if (string.IsNullOrEmpty(instanceId))
+            {
+                Debug.LogWarning("[Corpse] LootBagManager вернул null при создании сумки.");
+                return;
+            }
+
+            Debug.Log($"[Corpse] Успешно создана сумка {instanceId}.");
         }
 
         private IEnumerator DespawnAfterTime()

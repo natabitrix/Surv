@@ -85,9 +85,6 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
 
-// ВРЕМЕННО в ChestUIManager.Open, самой первой строкой после guard'ов
-Debug.Log($"[Open] ENTER source={source.GetType().Name}, CurrentSource={(CurrentSource?.GetType().Name ?? "null")}");
-
             //удалить: if (CurrentSource == source)
             //удалить: {
             //удалить:     Debug.Log("[ChestUIManager.Open] Если уже открыт этот же — закрываем (toggle)");
@@ -130,9 +127,6 @@ Debug.Log($"[Open] ENTER source={source.GetType().Name}, CurrentSource={(Current
             {
                 PanelsUIController.Instance.OpenOtherInventory();
             }
-
-// и в конце метода
-Debug.Log($"[Open] EXIT CurrentSource={(CurrentSource?.GetType().Name ?? "null")}, chestUI.Data={( _chestUI?.Data != null ? _chestUI.Data.slots.Count.ToString() : "null")}");
 
         }
 
