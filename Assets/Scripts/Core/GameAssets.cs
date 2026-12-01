@@ -2,6 +2,7 @@
 using Assets.Scripts.Crafting;
 using Assets.Scripts.Creatures;
 using Assets.Scripts.Items;
+using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
 using Assets.Scripts.UI.RadialMenuUI;
 using UnityEngine;
@@ -34,6 +35,8 @@ namespace Assets.Scripts.Core
         [Header("Prefabs")]
         [SerializeField] private GameObject _playerCorpsePrefab;
         [SerializeField] private GameObject _lootBagPrefab;
+        [SerializeField] private RectTransform _characterPreviewImageRect;
+        [SerializeField] private PanelsUIController _panelsUIController;
 
         [Header("Audio")]
         [SerializeField] private NotificationSoundConfig _notificationSoundConfig;
@@ -51,6 +54,8 @@ namespace Assets.Scripts.Core
         public GameObject LootBagPrefab => _lootBagPrefab;
         public NotificationSoundConfig NotificationSoundConfig => _notificationSoundConfig;
         public RadialMenuGlobalConfig RadialMenuGlobalConfig => _radialMenuGlobalConfig;
+        public RectTransform CharacterPreviewImageRect => _characterPreviewImageRect;
+        public PanelsUIController PanelsUIController => _panelsUIController;
 
 
 

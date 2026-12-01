@@ -3,6 +3,7 @@ using UnityEngine;
 using Unity.Cinemachine;
 using Assets.Scripts.Items;
 using Assets.Scripts.UI;
+using Assets.Scripts.Core;
 
 namespace Assets.Scripts.Player
 {
@@ -18,7 +19,7 @@ namespace Assets.Scripts.Player
         private PlayerInputHandler _input;
         private PlayerEquipment _equipment;
         private CameraManager _cameraManager;
-        [SerializeField] private PanelsUIController _panelsUIController;
+        private PanelsUIController _panelsUIController;
 
         [Header("Cameras (назначить те же, что в CameraManager)")]
         [SerializeField] private CinemachineCamera _thirdPersonVcam;
@@ -53,6 +54,12 @@ namespace Assets.Scripts.Player
             if (_cameraManager == null)
                 Debug.LogError($"[PlayerAimingSystem] Нет CameraManager на {gameObject.name}!");
 
+            _panelsUIController = GameAssets.Instance.PanelsUIController;
+            if (GameAssets.Instance == null)
+                Debug.LogError($"[PlayerAimingSystem] Нет GameAssets на сцене!");
+
+            if (_panelsUIController == null)
+                Debug.LogError($"[PlayerAimingSystem] Нет PanelsUIController на сцене!");
         }
 
         private void Update()
@@ -92,7 +99,7 @@ namespace Assets.Scripts.Player
             if (_cameraManager != null && _cameraManager.IsSelfie)
                 wantAim = false;
 
-            if (_panelsUIController.IsPanelOpened())
+            if (_panelsUIController != null && _panelsUIController.IsPanelOpened())
                 wantAim = false;
 
             // Не прицеливаемся, если не экипировано дальнобойное оружие

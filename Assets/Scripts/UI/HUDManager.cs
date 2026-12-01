@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using Assets.Scripts.Core;
 using Assets.Scripts.Player;
+using System.Collections;
 
 namespace Assets.Scripts.UI
 {
@@ -28,11 +29,23 @@ namespace Assets.Scripts.UI
             StatType.Oxygen
         };
 
-        private void Start()
-        {
-            CreateHud();
+        // private void Start()
+        // {
+        //     CreateHud();
 
-            if (HUDCanvas != null) HUDCanvas.SetActive(true);
+        //     if (HUDCanvas != null) HUDCanvas.SetActive(true);
+        // }
+
+        private IEnumerator Start()
+        {
+            // Ждем, пока LocalPlayer не появится
+            while (PlayerController.LocalPlayer == null)
+            {
+                yield return null;
+            }
+
+            // А вот теперь можно работать
+            CreateHud();
         }
 
         private void OnDestroy()
@@ -47,13 +60,13 @@ namespace Assets.Scripts.UI
 
             // Получаем ссылки на системы ТЕКУЩЕГО локального игрока
             var localPlayer = PlayerController.LocalPlayer;
-            if (localPlayer == null) 
+            if (localPlayer == null)
             {
                 Debug.LogError("[HUDManager] LocalPlayer not found! HUD cannot be created.");
                 return;
             }
 
-            var progress = localPlayer.GetComponent<PlayerProgress>(); 
+            var progress = localPlayer.GetComponent<PlayerProgress>();
             var survival = localPlayer.GetComponent<PlayerSurvivalSystem>();
 
             // Очищаем старые строки

@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -41,8 +42,14 @@ namespace Assets.Scripts.Player
             // _distance = _defaultDistance;
         }
 
-        private void Start()
+        private IEnumerator Start()
         {
+            // Ждем, пока LocalPlayer не появится
+            while (PlayerController.LocalPlayer == null)
+            {
+                yield return null;
+            }
+
             // В Start все Awake уже отработали, LocalPlayer должен быть назначен
             _playerController = PlayerController.LocalPlayer;
 
@@ -50,7 +57,7 @@ namespace Assets.Scripts.Player
             {
                 Debug.LogError($"[SelfieCameraOrbit] Нет PlayerController.LocalPlayer! Отключаю скрипт.", this);
                 enabled = false;
-                return;
+                yield break;
             }
 
             _cameraManager = _playerController.GetComponent<CameraManager>();
@@ -59,7 +66,7 @@ namespace Assets.Scripts.Player
             {
                 Debug.LogError($"[SelfieCameraOrbit] Нет CameraManager на игроке {_playerController.name}!", this);
                 enabled = false;
-                return;
+                yield break;
             }
 
             _playerCameraRoot = _cameraManager.PlayerCameraRoot;
@@ -70,7 +77,7 @@ namespace Assets.Scripts.Player
         private void LateUpdate()
         {
             if (_playerCameraRoot == null || _cameraManager == null) return;
-            
+
             if (!_cameraManager.IsSelfie) return;
 
             if (_playerController != null && _playerController.LockCamera)

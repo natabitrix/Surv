@@ -56,8 +56,8 @@ namespace Assets.Scripts.Structures
  
         protected virtual void Start()
         {
-            playerController = PlayerController.LocalPlayer;
-            playerProgress = playerController.GetComponent<PlayerProgress>(); 
+            // playerController = PlayerController.LocalPlayer;
+            // playerProgress = playerController.GetComponent<PlayerProgress>(); 
             // survivalSystem = playerController.GetComponent<PlayerSurvivalSystem>(); 
 
             // if (playerProgress != null && playerProgress.playerController != null)

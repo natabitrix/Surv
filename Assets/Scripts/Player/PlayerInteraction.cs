@@ -664,6 +664,7 @@ namespace Assets.Scripts.Player
 
         private void UpdateInteractionUI()
         {
+
             if (_currentlyDraggingCorpse != null || (_playerController != null && _playerController.IsMounted))
             {
                 if (interactionUI != null) interactionUI.SetActive(false);
@@ -683,11 +684,17 @@ namespace Assets.Scripts.Player
                     isActive = mb.enabled && mb.gameObject.activeInHierarchy;
                 }
 
-                if (!isActive) continue;
+                if (!isActive)
+                {
+                    Debug.Log($"[UI] Цель {target.GetType().Name} неактивна!");
+                    continue;
+                }
 
                 if (type != InteractType.RadialMenu)
                 {
                     string actionText = GetActionText(type, _targetGO);
+                    Debug.Log($"[UI] Цель: {target.GetType().Name}, Тип: {type}, Текст: '{actionText}'");
+
                     if (!string.IsNullOrEmpty(actionText))
                     {
                         if (sb.Length > 0) sb.AppendLine();
@@ -715,7 +722,20 @@ namespace Assets.Scripts.Player
             if (interactionUI != null)
             {
                 interactionText.text = sb.ToString();
-                interactionUI.SetActive(sb.Length > 0);
+                
+                // ПРАВКА (Network-Ready): Явное управление активностью UI
+                bool hasContent = sb.Length > 0;
+                
+                // Если контент есть, а UI выключен — включаем принудительно
+                if (hasContent && !interactionUI.activeSelf)
+                {
+                    interactionUI.SetActive(true);
+                }
+                // Если контента нет, а UI включен — выключаем
+                else if (!hasContent && interactionUI.activeSelf)
+                {
+                    interactionUI.SetActive(false);
+                }
             }
         }
 

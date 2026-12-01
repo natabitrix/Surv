@@ -398,6 +398,12 @@ namespace Assets.Scripts.Player
 
         public void ShowLevelUpNote(bool playSound = true)
         {
+            if (NotificationManager.Instance == null)
+            {
+                Debug.LogWarning("[PlayerProgress] NotificationManager не найден. Уведомление пропущено.");
+                return;
+            }
+            
             if (StatPointsAvailable > 0)
             {
                 NotificationManager.Instance.ShowTopNote(

@@ -4,14 +4,14 @@
     - LoadingScreenBackground [OFF] (CanvasRenderer, Image)
     - LoadingScreenProggressBar [OFF] (CanvasRenderer, Image, LayoutElement)
 - 🏁WorldBootstrap (WorldManagers) (WorldBootstrap)
-- 🕹️GameManagers (HUDManager, UIManager, PauseManager, DeathScreenManager, NotificationManager, TooltipManager, ContextMenuManager, CharacterPreviewManager, CombatAudioManager, ArrowPool, AimUI, EntityInfoPanelManager, DamageNumberPool, ChestUIManager)
+- 🕹️GameManagers (HUDManager, UIManager, PauseManager, DeathScreenManager, NotificationManager, TooltipManager, ContextMenuManager, CharacterPreviewManager[off], CombatAudioManager, ArrowPool, AimUI, EntityInfoPanelManager, DamageNumberPool, ChestUIManager)
 - 📟PanelsController (PanelsUIController, RadialMenuController)
 - 📽️Cameras
   - Directional Light (Light, UniversalAdditionalLightData)
   - MainCamera (Camera, AudioListener, CinemachineBrain, UniversalAdditionalCameraData, UnderwaterEffects)
-  - ThirdPersonPlayerFollowCamera (CinemachineCamera, CinemachineFollow, CinemachineRotateWithFollowTarget, CinemachineDeoccluder, CinemachineImpulseListener)
-  - FirstPersonCamera (CinemachineCamera, CinemachineFollow, CinemachineRotateWithFollowTarget, CinemachineDeoccluder, CinemachineImpulseListener)
-  - SelfieCamera (CinemachineCamera, CinemachineImpulseListener, SelfieCameraOrbit)
+  - ThirdPersonPlayerFollowCamera [OFF] (CinemachineCamera, CinemachineFollow, CinemachineRotateWithFollowTarget, CinemachineDeoccluder, CinemachineImpulseListener)
+  - FirstPersonCamera [OFF] (CinemachineCamera, CinemachineFollow, CinemachineRotateWithFollowTarget, CinemachineDeoccluder, CinemachineImpulseListener)
+  - SelfieCamera [OFF] (CinemachineCamera, CinemachineImpulseListener, SelfieCameraOrbit)
   - PostProcessingDefaultVolume (Volume)
   - UnderWaterVolume (Volume)
   - PlayerHurtVolume (Volume)
@@ -51,19 +51,8 @@
 - EventSystem (EventSystem, InputSystemUIInputModule)
 - NavMeshBacker (NavMeshSurface)
 - --------------------
-- 🦸‍♀️---Player--- (PlayerController, CharacterController, CapsuleCollider, BasicRigidBodyPush, PlayerInput, PlayerInputHandler, CameraManager, PlayerEquipment, PlayerRangedCombat, PlayerBuildMode, ItemUsageSystem, ItemHandler, PlayerInteraction, PlayerAimingSystem, CinemachineImpulseSource, PlayerDamageFeedback, ItemUsageRouter, RidingController, PlayerSurvivalSystem, InventoryManager, PlayerProgress)
-  - PlayerCameraRoot
-  - Character (Animator, AnimationEvents)
-    - Mesh (SkinnedMeshRenderer)
-    - metarig.004
-  - Directional Light (Light, UniversalAdditionalLightData)
-- 🦸‍♀️---Player--- (1) (PlayerController, CharacterController, CapsuleCollider, BasicRigidBodyPush, PlayerInput[off], PlayerInputHandler, CameraManager, PlayerEquipment, PlayerRangedCombat, PlayerBuildMode, ItemUsageSystem, ItemHandler, PlayerInteraction, PlayerAimingSystem, CinemachineImpulseSource, PlayerDamageFeedback, ItemUsageRouter, RidingController, PlayerSurvivalSystem, InventoryManager, PlayerProgress)
-  - PlayerCameraRoot
-  - Character (Animator, AnimationEvents)
-    - Mesh (SkinnedMeshRenderer)
-    - metarig.004
-  - Directional Light (Light, UniversalAdditionalLightData)
-- George (Animator, NavMeshAgent, Creature)
-  - George (SkinnedMeshRenderer)
-  - RobotArmature
-    - Body (BoxCollider, Rigidbody)
+- George [OFF] (Animator, NavMeshAgent, Creature)
+  - George [OFF] (SkinnedMeshRenderer)
+  - RobotArmature [OFF]
+    - Body [OFF] (BoxCollider, Rigidbody)
+- NetworkManager (NetworkManager, NetworkUI, UnityTransport)

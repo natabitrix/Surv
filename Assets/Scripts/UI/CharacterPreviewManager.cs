@@ -1,5 +1,6 @@
 // Assets/Scripts/UI/CharacterPreviewManager.cs
 using System.Collections;
+using Assets.Scripts.Core;
 using Assets.Scripts.Player;
 using UnityEngine;
 using UnityEngine.InputSystem; // Подключаем новый инпут
@@ -11,7 +12,7 @@ namespace Assets.Scripts.UI
         [Header("References")]
         public GameObject previewCamera;
         public GameObject playerModel; // текущая модель персонажа
-        public RectTransform previewImageRect; // RawImage RectTransform для проверки попадания
+        private RectTransform _previewImageRect; // RawImage RectTransform для проверки попадания
 
         [Header("Rotation Settings")]
         public float horizontalSensitivity = 0.5f; // Чувствительность по горизонтали
@@ -24,24 +25,16 @@ namespace Assets.Scripts.UI
         private bool isRotating = false;
         private Vector2 rotationAngles = new Vector2(0f, 180f); // X — вертикаль, Y — горизонталь
 
-        // [SerializeField] private PlayerInputHandler _input;
         private PlayerInputHandler _input => PlayerController.LocalPlayer != null
             ? PlayerController.LocalPlayer.GetComponent<PlayerInputHandler>()
             : null;
-
-        private void Awake()
-        {
-            if (_input == null)
-            {
-                Debug.LogError("[CharacterPreviewManager] PlayerInputHandler not found in scene!");
-            }
-        }
 
         // ========================
         // SUBSCRIPTION TO INPUT EVENTS
         // ========================
         private void OnEnable()
         {
+
             if (_input != null)
             {
                 // Подписываемся на событие начала "огня" (ЛКМ)
@@ -49,6 +42,8 @@ namespace Assets.Scripts.UI
                 // Подписываемся на событие окончания "огня"
                 _input.OnFireEnded += StopRotation;
             }
+
+            _previewImageRect = GameAssets.Instance.CharacterPreviewImageRect;
         }
 
         private void OnDisable()
@@ -186,10 +181,10 @@ namespace Assets.Scripts.UI
 
         bool IsMouseOverPreview()
         {
-            if (previewImageRect == null) return false;
+            if (_previewImageRect == null) return false;
             
             // Используем RectTransformUtility для проверки попадания точки в прямоугольник UI
-            return RectTransformUtility.RectangleContainsScreenPoint(previewImageRect, Mouse.current.position.ReadValue());
+            return RectTransformUtility.RectangleContainsScreenPoint(_previewImageRect, Mouse.current.position.ReadValue());
         }
 
         void SetLayerRecursively(GameObject obj, int layer)
