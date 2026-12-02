@@ -2,6 +2,7 @@
 
 > Живой трекер. Обновляется после каждого закрытого пункта.
 > Долгосрочный план — в `05-roadmap.md`.
+> Закрытые баги — в git log, здесь не хранятся.
 
 ---
 
@@ -9,121 +10,93 @@
 
 → Полный чеклист: `network/07-refactor-checklist.md`.
 
+---
+
 ## 🐛 Открытые баги
 
-> Формат: `[ ] <кратко> — файл, репро, статус`
+> Подтверждённые проблемы с известным воспроизведением или очевидной ошибкой в коде.
 
-- [ ] **`Corpse.CreateLootBag` дублирует логику менеджера** — закрыто (11b-6): переход на CreateLootBagFromItems.
-
-- [ ] **Сохранение по событию вместо таймера** — `ChestInventory.Save()` вызывается на каждое изменение (в т.ч. от чужого действия). В коопе хост пишет файл при каждом чихе. Нужен dirty-флаг + автосейв по таймеру.
+- [ ] **`CurrentSource is Creature` в `InventoryManager.DropItemsFromChest`** — источник инвентаря существа всегда `CreatureInteractable`, проверка никогда не срабатывает → `TamingManager.UpdateSave` не вызывается после «выбросить всё» из нокаутнутого существа → при перезагрузке предметы возвращаются. Файл: `InventoryManager.cs`.
+- [ ] **Двойные подписки в `PanelsUIController.OpenOtherInventory`** — `+=` на `UseSelectedSlot` / `OnUseItemFinished` без предварительного `-=` (в отличие от `OpenPlayerInventory`). При повторном открытии чужого инвентаря обработчики вызываются дважды. Файл: `PanelsUIController.cs`.
+- [ ] **`CreatureRiding._cameraManager` никогда не назначается** — в `Awake` `_rider == null`, поэтому `_cameraManager` остаётся null → обнуление `look` в Selfie не работает → существо продолжает поворачиваться мышью. Файл: `CreatureRiding.cs`.
+- [ ] **`RidingController` не имеет `OnApplicationPause` / `OnApplicationFocus`** — при сворачивании игры состояние езды не сбрасывается. Файл: `RidingController.cs`.
+- [ ] **`CreatureCommands.ExecuteRadialAction` без null-проверок** — обращается к `_creature.Riding` и `_creature.Interactable` без проверки; при вызове до инициализации возможен NRE. Файл: `CreatureCommands.cs`.
+- [ ] **`Creature.Start` перезаписывает статы максимумами** — `health = maxHealth`, `stamina = maxStamina`, `food = maxFood` выполняются **после** `TamingManager.SpawnFromData`, который восстановил значения из сейва → прирученные/нокаутнутые существа загружаются с полными статами. Файл: `Creature.cs`.
+- [ ] **`CreatureCombat.FindNearestEnemy` использует `GetComponent<Creature>` вместо `GetComponentInParent`** — враг, задетый за кость, игнорируется. Нарушает инвариант раздела 8. Файл: `CreatureCombat.cs`.
+- [ ] **`ChaseAndAttack` тоже `GetComponent<Creature>`** — при передаче трансформа кости прирученный считает цель игроком (`_isAttackingPlayer = true`) и бьёт LocalPlayer. Файл: `CreatureCombat.cs`.
+- [ ] **`Creature.IsSinglePlayerLoading()` без null-проверки** — `LoadingScreenManager.Instance.IsLoading` без проверки Instance → NRE, если существо тикает до появления менеджера. Файл: `Creature.cs`.
+- [ ] **`DamageNumber.GetDamageColor`: Wild → Player/Tamed даёт жёлтый** — по комментарию «дикий игрока — не показывать», но код показывает жёлтый. Правило в коде и в описании расходятся. Файл: `DamageNumber.cs`.
+- [ ] **`EntityInfoPanelManager`: `_lingerTime` не работает** — при потере цели `_currentTarget` обнуляется в том же кадре, ветка `if (_currentTarget == null) → Hide()` срабатывает мгновенно. Панель не держится после ухода цели. Файл: `EntityInfoPanelManager.cs`.
+- [ ] **`EntityInfoPanel.Refresh`: torpor bar всегда включается** — тултип обещает скрывать при `torpor == 0 && !knockedOut`, но код безусловно ставит `SetActive(true)`. Файл: `EntityInfoPanel.cs`.
+- [ ] **`NotificationManager.ShowTopNote`: параллельные корутины не отменяются** — новая нота может быть скрыта таймером предыдущей. Файл: `NotificationManager.cs`.
+- [ ] **`GameTimeUpdater` рассинхрон offline/online** — тик на `unscaledDeltaTime` при проверке `timeScale > 0`: при `singleplayerPauseTimeScale` между 0 и 1 время копится в реальном темпе, а симуляция замедлена → деспавн и расход еды расходятся. Файл: `GameTimeUpdater.cs`.
+- [ ] **`LoadingScreenManager.Awake` может удалить primary GameAssets** — `Destroy(gameObject)` удаляет весь объект; если порядок Awake иной, менеджер может уничтожить уже primary-объект. Файл: `LoadingScreenManager.cs`.
+- [ ] **`PlayerProgress.Save` телепортирует при отсутствии контроллера** — если `_playerController == null` и кэша нет, используется дефолт `(140, 15, 0)`. Файл: `PlayerProgress.cs`.
+- [ ] **`Structure.playerController` никогда не присваивается** — код в `Start` закомментирован → NRE при первом ударе по структуре, в `Die` (выдача лута) и `ExecuteRadialAction`. Структуры нельзя ни разрушить, ни подобрать. Файл: `Structure.cs`.
+- [ ] **`PlayerBuildMode.CheckItemCountAndExit` берёт слот не у своего игрока** — `GetSlotByIndex` читает `_selectedSlotOwner`, а не переданный owner; `InventoryManager` найден через `FindAnyObjectByType` (может быть чужим). Режим стройки может выйти сразу или не выйти вовсе. Файл: `PlayerBuildMode.cs`.
+- [ ] **`Structure.Die` передаёт `structureId` как `ownerPlayerId`** — у сумки владелец = ID предмета, а не игрок. Файл: `Structure.cs`.
+- [ ] **`WorldManager.RegisterStructure` всегда с `parentId = null`** — привязки дверей к проёмам и структур к фундаменту после перезагрузки теряются (`InstantiateLoadedChunks` `parentId` не читает). Файл: `WorldManager.cs`.
+- [ ] **`WorldManager.UnregisterStructure` не вызывается из `Structure.Die`** — разрушенная структура остаётся в сейве чанка и возрождается при следующей загрузке. Файлы: `WorldManager.cs`, `Structure.cs`.
+- [ ] **`StructureIdentity` добавляется без проверки** — при повторной регистрации возможны дубли компонента. Файл: `WorldManager.cs`.
+- [ ] **`Drinkable._localPlayer` берётся при инициализации поля** — если объект создан до назначения LocalPlayer, ссылка останется null → питьё не работает. Файл: `Drinkable.cs`.
+- [ ] **`Gatherable.GiveResource` ищет игрока по тегу `"Player"`** — в мультиплеере выдаст ресурсы не тому. Файл: `Gatherable.cs`.
+- [ ] **`ResourceNode.ApplyToolBonus` определяет ресурс по `itemName.Contains`** — хрупкая зависимость от локали и именования. Файл: `ResourceNode.cs`.
+- [ ] **`DoorController` не сериализует состояние** — после перезагрузки все двери закрыты. Файл: `DoorController.cs`.
+- [ ] **Сохранение по событию вместо таймера** — `ChestInventory.Save()` вызывается на каждое изменение. В коопе хост пишет файл при каждом чихе. Нужен dirty-флаг + автосейв по таймеру.
 - [ ] **`InventorySlot.SyncDurability` vs `InitializeDurability`** — первый ставит `item.maxDurability`, второй хардкод `100f`. Разные значения при разных путях создания предмета.
-- [x] **`StatUI.SetPlusButtonInteractable` — `MissingReferenceException` на уничтоженном `Button`** — `SetPlusButtonInteractable` (StatUI.cs:240) обращается к `plusButton.interactable` без проверки null, хотя в `Refresh()` того же класса проверка есть. Триггер: `AddItemToPlayerInventory` → `OnProgressChanged` → `RefreshPlayerStatsDisplay` → `_statRows` с висячими ссылками. Причина висячих ссылок: `InventoryManager.InitializeStatRows` вызывается в `Start` у **каждого** `InventoryManager` (LocalPlayer + болванчик `player_002`), `Destroy(child)` уничтожает **общие** строки у `StatRowsContainer`, а `_statRows` при пересоздании не очищается. Лечится: (1) проверка null, (2) `_statRows.Clear()`, (3) строки статов создаёт только `LocalPlayer` (per-player UI). Воспроизводится при рубке дерева.
-- [x] **Чужой инвентарь сначала открывается пустым, при повторном открытии — с предметами** — `ChestUI.CreateChestSlots` перерисовывает слоты через `RefreshUI`, но он же вызывается только по `OnInventoryChanged`; данные уже готовы к моменту `OpenWith`, поэтому единственный показ приходится на момент, когда подписка ещё не встала. Кандидат-фикс: вызвать `RefreshUI()` в конце `OpenWith` (после `CreateChestSlots`).
-- [ ] **Инвентарь существа после `Initialize` пуст, предметы «воскресают» при повторном открытии** — `ChestInventory.Start()` — корутина с `while (GameAssets.Instance == null) yield return null;` и затем `Load()`. Если на момент `Start` `saveKey` не был `*Corpse_*`/`LootBag_*`, корутина не выходит по `yield break` и продолжает ждать. После `Initialize(size, "TamingCorpse_<guid>")` данные уже наполнены, но дождавшаяся корутина выполняет `Load()`, который по новому ключу ничего не грузит и данные не трогает; при этом первое открытие показывает пустоту. Кандидат-фикс: запоминать `saveKey` на входе в `Start` и не вызывать `Load()`, если ключ сменился.
-- [ ] **`ChestInventory` без индивидуального `saveKey` → общий файл `Chest_Chest_001.save`** — префаб `Assets/_Prefabs/Chests/Chest.prefab` содержит `ChestInventory` со `saveKey: Chest_001`. Любой инстанс без своего ключа читает и пишет один и тот же файл, из-за чего предметы «переезжают» между сундуками и разными мирами. Маскирует другие баги сохранения. Кандидат-фикс: генерировать ключ при `Initialize`, если он равен дефолтному.
-- [ ] **Крафт: ресурсы только в хотбаре → рецепт серый (неактивен)** — `CraftingSlotUI.RefreshVisual`/`TryCraft` не видят `hotbarInventoryData` или подписка на `hotbarInventoryData.OnInventoryChanged` не установлена. Закрывается в Шаге 3.4 (CraftingUI на хаб) — **проверить, не закрылся ли уже**.
-- [ ] **Крафт: ресурсы разделены между main и hotbar → рецепт серый** — `HasIngredients` на каждом `InventoryData` отдельно, сумма не проверяется. Нужен `PlayerProgress.HasIngredientsTotal`/`ConsumeIngredientsTotal`. Баг 12b.
+- [ ] **Крафт: ресурсы разделены между main и hotbar → рецепт серый** — `HasIngredients` на каждом `InventoryData` отдельно, сумма не проверяется. Нужен `PlayerProgress.HasIngredientsTotal`/`ConsumeIngredientsTotal`.
 - [ ] **Атака на зажатие E** — должна повторяться, пока зажата. Сейчас `OnAttackInteractFinished` из Animation Event, повтора нет.
-- [ ] **«Выбросить всё» из сумки создаёт новую сумку** — `InventoryManager.DropItemsFromChest` → `DropAllItemsToBag` всегда создаёт сумку. Нужно: если источник — `LootBag`, просто очистить инвентарь + `ForceDespawn` (не создавать новую). Недоработка.
-- [ ] **`CorpseManager.RemoveAliveComponentsFromCreatureCorpse`** — проверить, что при загрузке трупа `Animator` не остаётся включённым (сейчас `Destroy(anim)`, а `HealthMaterialBlender` требует, чтобы кости были в T-позе).
-- [ ] **`PlayerEquipment.Unequip` при поломке инструмента** — сейчас вызывается в `OnAttackInteractFinished` при `durability <= 0`, но `ItemHandler.DestroyItem` может не сработать (нет проверки).
-- [ ] **`LootBag.CreateLootBagFromItems`** — если `items.Count == 0`, лог `Debug.LogWarning` не должен ронять создание. Проверить.
-- [ ] **`InventoryUI.RefreshUI`** — при `inventoryManager.equipment == null` NRE. Добавить проверку.
-- [ ] **`EntityInfoPanel`** — torpor bar скрывается, если `torpor == 0 && !knockedOut` (сейчас всегда активен, если не скрыт вручную).
-- [ ] **`ChestController.OnDestroy`** — проверить, что не удаляет `Chest_*.save` при выходе в MainMenu (должно работать через `IsCorpseInventory`, но `ChestController` — не труп).
-- [ ] **`Structure.Die`** — `DropAllItemsToBag` вызывает `InventoryManager.Instance`, но менеджер может быть `null` при загрузке мира. Защитить.
-- [ ] **`Corpse.Awake` → `_creature` == null** — при ручном добавлении `Corpse` (игрок) `_breakEffect` берётся из инспектора, но в коде `_breakEffect = _creature.DamageEffect;` в блоке `if (_creature != null)`. Проверить, что для игрока `breakEffect` заполняется вручную.
-- [ ] **`Corpse` поля `centerBone` / `interactionAnchor`** — сейчас закомментированы в `Awake`. Если они нужны для стабильного рейкаста/таскания, вернуть логику. Если нет — удалить из класса, чтобы не путали.
-- [ ] **`Creature.Awake` → `AddComponent<Corpse>()`** — передать ссылки из `Creature` в `Corpse` (сейчас `Corpse.Awake` сам берёт `CorpseDragRigidbody` / `InteractionCollider` из `Creature`, но порядок `AddComponent` и `Awake` может сыграть злую шутку). Убедиться, что `_creature` в `Corpse` заполняется до первого использования.
-- [ ] **`Creature.Awake` → `AddComponent<RagdollController>()`** — передать `RagdollControllerRagdollSettings` в `RagdollController.ragdollSettings`. Сейчас поле есть в `Creature`, но `RagdollController` его не получает (остаётся `null`).
-- [ ] **`CreatureRiding`** — `CreatureRidingRiderAttachPoint` и `CreatureRidingDismountOffset` теперь в `Creature`, но `CreatureRiding` их не получает. Нужен `Initialize(Transform attachPoint, Vector3 dismountOffset)`.
-- [ ] **`CreatureInteractable`** — `InteractionCollider` в `Creature` и `CreatureInteractable._interactionCollider` — это **два разных поля**. В `Creature.Awake` после `AddComponent<CreatureInteractable>()` нужно передать ссылку (публичный сеттер или `Initialize`).
-- [x] **Drag из сумки (LootBag) в инвентарь** — закрыто. Причина: `ForceDespawn` внутри `OnBeginDrag` при одном стаке → `EndDrag` не приходит. Фикс: `_dragSourceChestUI` вместо `ChestUI.Instance`, `RefreshUI` без `Close`/`Save`, `_despawnPending` + `Update` в `LootBag`.
-
-- [ ] **`Structure.Start` NRE** — `playerController.GetComponent<PlayerProgress>()` без проверки null; структуры спавнятся из чанков до игрока. Кэш-поле протухает при смерти игрока, используется в `Die()` и `ExecuteRadialAction`.
-- [ ] **`Corpse.GiveResource` — лут не тому игроку** — `FindGameObjectWithTag("Player")` вернёт первый объект (может быть болванчик). Брать из `context.PlayerInteraction`.
-- [ ] **`Corpse.Awake` → `UnregisterCorpse(InstanceId)`** — удаляет файл сейва, нарушение инварианта (файл только при harvest/despawn). Сейчас не стреляет — InstanceId пуст.
-- [ ] **`Corpse.CreateLootBag` дублирует `LootBagManager.CreateLootBagFromItems`** — своя сборка сумки в обход единой точки и guard'а Пункта 10.
-- [ ] **Хардкод `"player_001"`** — `CreatureTaming` (RegisterCreature, UpdateSave ×3), `CreatureKnockout.KnockOut`.
-- [ ] **`InventoryManager.MoveAllToChest` — сейв приручения не обновляется** — условие `CurrentSource is Creature`, но источник инвентаря существа — `CreatureInteractable`. Проверка не срабатывает никогда. Нужно `is CreatureInteractable` (+ `.Creature`).
-- [ ] **`CreatureKnockout.ExitKnockoutState` — `CloseInventory()` безусловно** — вызывается до проверки `!tamed`, поэтому при приручении (`FinishTaming` → `RecoverFromKnockout`) окно закрывается, хотя не должно (Пункт 11b-4).
-- [ ] **`Corpse.OnHarvestComplete` — панель не закрывается** — при разборе трупа в сумку окно остаётся открытым на уничтожаемом источнике (Пункт 11b-5).
-- [ ] **`Corpse.CreateCorpseInventory` — инвентарь создаётся в `Awake`** — у `ChestInventory.Awake` уже стоит `Data = new InventoryData(size = 12)`, и `Initialize` делает `Clear(newSize)`. Если передать существующий инвентарь — `Data.slots` сохраняются, но `size` остаётся 100. Проверить, что `Data.size` и `ChestInventory.size` не расходятся после `SetInventory`.
+- [ ] **«Выбросить всё» из сумки создаёт новую сумку** — `DropItemsFromChest` → `DropAllItemsToBag` всегда создаёт сумку. Нужно: если источник — `LootBag`, просто очистить + `ForceDespawn`.
+- [ ] **Хардкод `"player_001"`** — `CreatureTaming` (RegisterCreature, UpdateSave ×3), `CreatureKnockout.KnockOut`, `WorldManager.RegisterStructure`.
+- [ ] **`InventoryManager.MoveAllToChest` — сейв приручения не обновляется** — условие `CurrentSource is Creature`, но источник — `CreatureInteractable`. Проверка не срабатывает.
+- [ ] **`Corpse.CreateCorpseInventory` — расхождение `Data.size` и `ChestInventory.size`** — при передаче существующего инвентаря `Data.slots` сохраняются, но `size` может остаться старым.
 
 ---
 
-## 🔧 Доработки (мелкие, «пока руки дойдут»)
+## 🔍 Проверить
 
-_(перенесено в «Открытые баги» — см. выше)_
+> Потенциальные проблемы из анализа кода. Могут быть уже неактуальны, ложными срабатываниями или требовать подтверждения воспроизведением.
+
+- [ ] **`CorpseManager.RemoveAliveComponentsFromCreatureCorpse`** — проверить, что `Animator` не остаётся включённым при загрузке трупа (`HealthMaterialBlender` требует T-позу).
+- [ ] **`PlayerEquipment.Unequip` при поломке** — вызывается при `durability <= 0`, но `ItemHandler.DestroyItem` может не сработать (нет проверки).
+- [ ] **`LootBagManager.CreateLootBagFromItems` при `items.Count == 0`** — warning не должен ронять создание. Проверить.
+- [ ] **`InventoryUI.RefreshUI` при `equipment == null`** — возможен NRE. Добавить проверку.
+- [ ] **`ChestController.OnDestroy`** — проверить, что не удаляет `Chest_*.save` при выходе в MainMenu (`IsCorpseInventory` для сундука = false, но `Save()` вызывается).
+- [ ] **`Corpse.Awake` → `_creature == null`** — для ручного трупа игрока `_breakEffect` берётся из инспектора; проверить, что поле заполняется.
+- [ ] **`Corpse` поля `centerBone` / `interactionAnchor`** — закомментированы. Если не нужны — удалить из класса.
+- [ ] **`Creature.Awake` → `AddComponent<Corpse>()`** — порядок `AddComponent` и `Awake` может сыграть злую шутку; убедиться, что `_creature` в `Corpse` заполняется до первого использования.
+- [ ] **`Creature.Awake` → `AddComponent<RagdollController>()`** — `RagdollControllerRagdollSettings` не передаётся в `RagdollController.ragdollSettings` (остаётся null).
+- [ ] **`CreatureRiding`** — `RiderAttachPoint` и `DismountOffset` берутся из `Creature` в `Awake`; проверить, что ссылки живы после `AddComponent`.
+- [ ] **`CreatureInteractable._interactionCollider`** — два разных поля с `Creature.InteractionCollider`; в `Creature.Awake` после `AddComponent` ссылка передаётся, но проверить порядок.
+- [ ] **`Corpse.Awake` → `UnregisterCorpse(InstanceId)`** — удаляет файл сейва; сейчас не стреляет (InstanceId пуст), но проверить при сетевом спавне.
+- [ ] **`CreatureKnockout.ExitKnockoutState`** — `CloseForDestroyedSource` вызывается до проверки `!tamed`; при приручении окно закрывается (возможно, это правильное поведение — уточнить).
+- [ ] **`PlayerBuildMode.Update`** — `Mouse.current.delta` читается после `HandleInput`, где ЛКМ может уже поставить структуру; проверить «дёргание» при постановке фундамента.
+- [ ] **`CameraManager.ApplyMode` при всех vcam == null** — молча пропускает, камера остаётся дефолтной.
+- [ ] **`ItemUsageSystem.UseItem`** — реализовано только потребление еды; Weapon/Tool/Armor/Placeable/Resource — заглушки (лог, но нет эффекта). Уточнить, планируется ли реализация.
+- [ ] **`Arrow.FixedUpdate` спамит warning при `speed < 0.01`** — стрела, застрявшая в геометрии, логирует каждый кадр.
+- [ ] **`LootBag._capsuleCollider`** — сериализуется, но нигде не используется. Мёртвое поле.
+- [ ] **`LootBag.CloseInventory()` проверяет `_isOpen`** — расходится с правилом «источник не решает по своему флагу».
 
 ---
 
 ## 🚧 В работе (текущий спринт)
 
-- [ ] **Фикс-сессия после рефакторинга Creature** — проверить, что все автодобавляемые компоненты получают нужные ссылки из `Creature` (см. «Открытые баги»). Без этого `CreatureInteractable`, `RagdollController`, `CreatureRiding`, `Corpse` могут работать некорректно.
-- [ ] **`SettingsController`** — единая система настроек (MainMenu + Pause).
-  - Префаб UI + скрипт.
-  - Хранение в JSON (`persistentDataPath/settings.json`).
-  - Сюда переедет `splitStackKey` (сейчас захардкожен `LeftShift` в `InventorySlotUI`).
-  - Громкость (уже есть `AudioManager.masterVolume`, но UI — только в `SettingsPanelController` в Pause, в MainMenu — нет).
-  - Качество графики, разрешение, язык (частично есть в `LanguageDropdownController`).
+- [ ] **Фикс-сессия после рефакторинга Creature** — проверить, что все автодобавляемые компоненты получают нужные ссылки из `Creature`.
+- [ ] **`SettingsController`** — единая система настроек (MainMenu + Pause), JSON-хранение, громкость, качество, язык.
 
 ---
 
 ## 🧊 Отложено
 
-- [ ] **«Кто ударил игрока»** — для `AttackOwnerTarget` (сейчас ищет «враг рядом с игроком»).
+- [ ] **«Кто ударил игрока»** — для `AttackOwnerTarget`.
 - [ ] **Пищевая цепочка** — дикие бьют диких.
-- [ ] **`Creature.cs`** — рефакторинг (файл раздут ~600 строк; AI/боевка/приручение/анимация смешаны — часть уже вынесена в компоненты, но `Update` ещё толстый).
+- [ ] **`Creature.cs` рефакторинг** — файл ~600 строк, AI/боевка/приручение/анимация смешаны.
 - [ ] **`FindWildTarget` каждый кадр** — `OverlapSphere` в `Update`. Оптимизация: раз в 0.2 сек.
-- [ ] **`LootBagManager.CreateLootBagFromItems`** — `bagInventory.Initialize(items.Count, ...)`. Если `items.Count > 12` (стандартный размер сумки), часть предметов не влезет. Проверить/увеличить.
-- [ ] **UI заголовок чужого инвентаря** — показать `OwnerPlayerId` / имя существа в `PanelsUIController`.
+- [ ] **UI заголовок чужого инвентаря** — показать `OwnerPlayerId` / имя существа.
 - [ ] **`EntityInfoPanel`** — показывать владельца для `LootBag` и `Corpse`.
 
 ---
 
 ## 📋 Ближайшее (следующая сессия)
 
-- [ ] **Шаг 3.2 (`08-refactor-plan-nplayers.md`)** — `InventoryManager` + `ChestUIManager` per-player (Scoped-состояние). Или сначала закрыть `Creature`-фиксы (см. «В работе»).
-
----
-
-## ✅ Закрыто (архив последних 10)
-
-> Полная история — в git log. Здесь только чтобы помнить контекст.
-
-- [x] **Шаг 3 (N-player): PlayerProgress per-player.** `PlayerId`, `_progressByPlayerId`, `GetPlayerProgress`, `Player_{playerId}.save`. `PlayerProgress.LoadData`/`Save` — через свой `_playerController`. `InventoryManager` — `playerId` из `_progress.PlayerId`. `PlayerSurvivalSystem.OnPlayerDeathRoutine` — свой `_progress.playerController` + `_progress.PlayerId`. `Creature` — ленивые `playerProgress`/`survivalSystem` + `Start`-корутина ожидания `GameAssets`. `PlayerController.LocalPlayer` переизбирается в `OnDestroy`. `PlayerInputHandler`/`PlayerInteraction`/`AnimationEvents` — фильтр болванчика. `PlayerController.Attack` — только у `LocalPlayer`. `CreatureCombat.DealDamageToTarget` — бьёт `_wildTargetTransform`, fallback на `LocalPlayer`. `Creature.Awake` — `AddComponent` (для `TamingManager`), `Start` — `_data`/статы.
-- [x] **Шаг 3 (N-player): `PlayerSurvivalSystem`.** `TogglePlayerActive` не выключает `gameObject` (иначе корутина смерти умирает), скрывает `VisualCharacter`. `OnPlayerDied` — экран смерти только у LocalPlayer.
-- [x] **Шаг 3 (события инвентаря): `InventoryEventsHub`.** Глобальный хаб, `Notify(kind)` из `PlayerProgress`/`InventoryManager`/`EngramUI.UnlockRecipe`. UI подписываются только на хаб.
-- [x] **Шаг 2 (события инвентаря): `InventoryManager.Notify`.** `HandleStructurePlaced`, `DropItemFromSlot`, `DropAllItemsToBag`, `TryRepairItem`.
-- [x] **Шаг 1 (события инвентаря): `InventoryData`/`EngramData` не пересоздаются.** `Clear(newSize)` / `Reset()`, `ReloadFromFile` → `OnPlayerLoaded`. `InventoryUI.OnEnable` → `RefreshUI`. Закрывает баги 3, 9, 16 (частично).
-- [x] **UI на хаб:** `InventoryUI`, `HotbarUI`, `EngramUI`, `CraftingUI`/`CraftingSlotUI` — подписка на `InventoryEventsHub.OnChanged`, не на `InventoryData`. `CraftingSlotUI` — ленивые `_progress.mainInventoryData`/`hotbarInventoryData`.
-- [x] **E на трупе существа не тащил тело** — `CreatureInteractable` оставался `enabled` и перехватывал `OnInteractFinished`. Фикс: `PlayerInteraction.PickPrimaryInteractTarget()` с приоритетом `Corpse`, фильтр в `ProcessHitObject`, `Destroy(CreatureInteractable)` в `CorpseManager.RemoveAliveComponentsFromCreatureCorpse`.
-- [x] **Упрощение создания существ**: `Creature` добавляет все подсистемы через `AddComponent` в `Awake`. На префабе — только `Animator`, `NavMeshAgent`, `Creature`.
-- [x] **Единый источник данных**: `CreatureData` — единственный источник правды для статов, звуков, `impactType`. Дублирующие поля из `Creature` удалены.
-- [x] **Фикс звука удара**: `PlayerInteraction` ищет `IImpactSoundProvider` на `Creature`, а не на `Corpse`. `Corpse.GetImpactType()` читает из `CreatureData`.
-- [x] **Прокси-методы Animation Events**: `SoundOnAttack`, `SoundOnTakeDamage`, `SoundOnDeath`, `SoundOnFootstep`, `DealDamageToTarget` перенесены в `Creature`.
-- [x] Радиальное меню для структур, трупов, сундуков.
-- [x] `ChestUIManager` — единая точка Open/Close.
-- [x] Сброс слотов в `ChestUI.Close`.
-- [x] `ForceResetInteract` при закрытии радиального меню.
-- [x] Сортировка канвасов (RadialMenu = 1, HUD = 0).
-- [x] Riding (mount/dismount, TickRidden, ForceDismount).
-- [x] Инфо-панель существ (EntityInfoPanelManager).
-- [x] Damage numbers (pool).
-- [x] CreatureHitZone (крит/броня).
-- [x] PlayerDamageFeedback (тряска + звук + вспышка).
-- [x] Оптимизация рендера: починены LOD-переходы, отключены тени на дальних LOD'ах (скрипт TreeOptimizer.cs), нагрузка на GPU снижена с 10.8ms до 4.0ms.
-- [x] **F не закрывал инвентарь, если смотреть в сторону.** Закрыто (11b-7): `HandleTargetInventory` теперь проверяет `IsInventoryOpened()` до рейкаста.
-- [x] **Анимация открытия играла при закрытии инвентаря.** Закрыто (11b-7): ранний выход в `HandleTargetInventory`.
-- [x] **Tab/Esc перестали закрывать собственный инвентарь.** Закрыто (11b-7): `OpenPlayerInventory` теперь сам выставляет флаг `_isInventoryOpened`.
-- [x] **`Corpse.CreateLootBag` теряет прочность** — закрыто (11b-6): переход на `LootBagManager.CreateLootBagFromItems`, передача `currentDurability`.
-- [x] **`Corpse.CreateLootBag` дублирует `LootBagManager.CreateLootBagFromItems`** — закрыто (11b-6): удалена ручная сборка сумки, используется единая точка входа.
-- [x] **Прямые мутации слотов в drag&drop** — компенсировано переходом на единый хаб событий.
-- [x] **Сохранение по событию вместо таймера** — перенесено на уровень менеджеров.
-- [x] **Чужой инвентарь сначала открывается пустым...** — закрыто (11b-7).
-- [x] **Инвентарь существа после Initialize пуст...** — закрыто (11b-3/7).
-- [x] **`StatUI.SetPlusButtonInteractable` — MissingReferenceException** — закрыто (11c-2): строки создает только LocalPlayer.
-- [x] **Существа нападают на болванчика / следуют за ним** — закрыто (11c-1): поиск ближайшего живого игрока.
-- [x] **Виньетка урона при ударе по болванчику** — закрыто (11c-1): фильтр по LocalPlayer в PlayerDamageFeedback.
-- [x] **Атака ломается после смерти болванчика** — закрыто (11c-7): запрет на отключение глобальных Input Actions не-LocalPlayer'ом.
+- [ ] **Шаг 3.2 (`08-refactor-plan-nplayers.md`)** — `InventoryManager` + `ChestUIManager` per-player (Scoped-состояние).

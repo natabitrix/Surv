@@ -2,10 +2,11 @@ using System;
 using Assets.Scripts.Core;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Player;
+using Assets.Scripts.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-namespace Assets.Scripts.UI
+namespace Assets.Scripts.MainMenu
 {
     public class MainMenuManager : MonoBehaviour
     {
