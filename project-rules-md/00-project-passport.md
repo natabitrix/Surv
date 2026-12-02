@@ -20,15 +20,8 @@
 
 ## 2. Сцены
 
-### MainMenu
-- Кнопки: **Играть** (загрузка GameWorld), **Настройки** (звук, графика, горячие клавиши), **Закрыть игру** (полный выход).
-
-### GameWorld
-Основная сцена игры. Содержит:
-- глобальные менеджеры (`GameAssets` — `GameController`, `PlayerProgress`, `GameTimeUpdater`, `LoadingScreenManager`, `AudioManager`, `LanguageManager`);
-- мир-менеджеры (`CorpseManager`, `LootBagManager`, `TamingManager`, `WorldManager`, создаются `WorldBootstrap`);
-- UI-менеджеры (`HUDManager`, `UIManager`, `PauseManager`, `DeathScreenManager`, `NotificationManager`, `TooltipManager`, `ContextMenuManager`, `EntityInfoPanelManager`, `DamageNumberPool`, `ChestUIManager` и др.);
-- игрока, камеры (TPS/FPS/Selfie), NavMesh, окружение, **CreatureSpawner** (спавн существ).
+- MainMenu
+- GameWorld
 
 ---
 
@@ -114,10 +107,10 @@
 
 - Броня и экипировка.
 - Температура / погода / биомы.
-- **День/ночь (в планах).**
+- День/ночь 
 - Респавн по кроватям (сейчас — дефолтная точка).
 - Разведение, фермерство, племена, боссы.
-- Мультиплеер (сетевой слой Mirror/NGO) — только задел.
+- Мультиплеер (сетевой слой NGO) — только задел.
 - Влияние статов (Melee, MovementSpeed, CraftingSpeed, Fortitude) на геймплей.
 
 ---

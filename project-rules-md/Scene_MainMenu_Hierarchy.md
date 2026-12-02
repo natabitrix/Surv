@@ -28,45 +28,45 @@
 ├── MainMenuManager
 │      ✓ MainMenuManager
 │      ✓ SettingsPanelController
-├── MainMenuCanvas
+├── MainMenuCanvas [выкл]
 │   │  ✓ Canvas
 │   │  ✓ CanvasScaler
 │   │  ✓ GraphicRaycaster
 │   │  ✓ CanvasRenderer
-│   └── FullOverlay
+│   └── FullOverlay [выкл]
 │       │  ✓ CanvasRenderer
 │       │  ✓ Image
-│       ├── MainMenuPanel
+│       ├── MainMenuPanel [выкл]
 │       │   │  ✓ CanvasRenderer
 │       │   │  ✓ ContentSizeFitter
 │       │   │  ✓ LayoutElement
 │       │   │  ✓ VerticalLayoutGroup
-│       │   ├── PanelBg
+│       │   ├── PanelBg [выкл]
 │       │   │   │  ✓ CanvasRenderer
 │       │   │   │  ✓ Image
 │       │   │   │  ✓ Shadow
 │       │   │   │  ✓ LayoutElement
 │       │   │   │  ✓ LayoutElement
-│       │   │   └── PanelBgMask
+│       │   │   └── PanelBgMask [выкл]
 │       │   │          ✓ CanvasRenderer
 │       │   │          ✓ Image
 │       │   │          ✓ RectMask2D
-│       │   └── Buttons
+│       │   └── Buttons [выкл]
 │       │       │  ✓ VerticalLayoutGroup
-│       │       ├── Title
-│       │       ├── StartHostButton
+│       │       ├── Title [выкл]
+│       │       ├── StartHostButton [выкл]
 │       │       │      ✓ CanvasRenderer
 │       │       │      ✓ Button
-│       │       ├── StartClientButton
+│       │       ├── StartClientButton [выкл]
 │       │       │      ✓ CanvasRenderer
 │       │       │      ✓ Button
-│       │       ├── StartSingleButton
+│       │       ├── StartSingleButton [выкл]
 │       │       │      ✓ CanvasRenderer
 │       │       │      ✓ Button
-│       │       ├── SettingsButton
+│       │       ├── SettingsButton [выкл]
 │       │       │      ✓ CanvasRenderer
 │       │       │      ✓ Button
-│       │       └── ExitGameButton
+│       │       └── ExitGameButton [выкл]
 │       │              ✓ CanvasRenderer
 │       │              ✓ Button
 │       └── SettingsPanel [выкл]

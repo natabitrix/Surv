@@ -693,7 +693,7 @@ namespace Assets.Scripts.Player
                 if (type != InteractType.RadialMenu)
                 {
                     string actionText = GetActionText(type, _targetGO);
-                    Debug.Log($"[UI] Цель: {target.GetType().Name}, Тип: {type}, Текст: '{actionText}'");
+                    // Debug.Log($"[UI] Цель: {target.GetType().Name}, Тип: {type}, Текст: '{actionText}'");
 
                     if (!string.IsNullOrEmpty(actionText))
                     {

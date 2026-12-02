@@ -72,7 +72,7 @@ namespace Assets.Scripts.Player
         public BeginnerItems[] beginnerItems;
         public bool GiveBeginnerItemsToPlayer = false;
 
-        public Vector3 defaultPlayerSpawnPoint = new(140.740005f, 8.30000019f, -1.15999997f);
+        private Vector3 defaultPlayerSpawnPoint = new(140f, 15f, 0f);
 
         private PlayerController _playerController;
         private InventoryManager _inventoryManager;
@@ -127,12 +127,16 @@ namespace Assets.Scripts.Player
             // ДОБАВЛЕНО (Шаг 3.1): регистрация per-player
             if (_progressByPlayerId.ContainsKey(_playerId))
             {
-                Debug.LogError($"[PlayerProgress] Дубликат playerId '{_playerId}'! Второй экземпляр будет игнорироваться.");
+                // Debug.LogError($"[PlayerProgress] Дубликат playerId '{_playerId}'! Второй экземпляр будет игнорироваться.");
+                // Пункт 1: в мультиплеере все инстансы стартуют с одинаковым
+                // дефолтным _playerId из префаба, поэтому это не ошибка —
+                // настоящий id придёт из PlayerNetworkIdentity.OnNetworkSpawn.
+                Debug.LogWarning($"[PlayerProgress] playerId '{_playerId}' уже занят — id будет переопределён при сетевом спавне.");
             }
-            else
-            {
-                _progressByPlayerId[_playerId] = this;
-            }
+            // else
+            // {
+            //     _progressByPlayerId[_playerId] = this;
+            // }
 
             StatConfigManager.Initialize();
             InitializeLevelTable();
@@ -191,6 +195,42 @@ namespace Assets.Scripts.Player
                 _lastKnownPlayerRotation = _playerController.transform.rotation;
                 _hasLastKnownPosition = true;
             }
+        }
+
+        /// <summary>
+        /// Пункт 1: назначает PlayerId, пришедший из PlayerNetworkIdentity (OwnerClientId).
+        /// Должен вызываться ДО первого Save() и после Awake — иначе у всех игроков
+        /// одинаковый player_001 и одинаковый файл сейва.
+        /// </summary>
+        public void SetPlayerId(string playerId)
+        {
+            if (string.IsNullOrEmpty(playerId)) return;
+            if (_playerId == playerId) return;
+
+            // снять старую регистрацию (в Awake мы уже зарегистрировались по дефолтному id)
+            if (!string.IsNullOrEmpty(_playerId) &&
+                _progressByPlayerId.TryGetValue(_playerId, out var old) && old == this)
+            {
+                _progressByPlayerId.Remove(_playerId);
+            }
+
+            _playerId = playerId;
+
+            if (_progressByPlayerId.ContainsKey(_playerId))
+            {
+                Debug.LogError($"[PlayerProgress] Дубликат playerId '{_playerId}'! Второй экземпляр будет игнорироваться.");
+            }
+            else
+            {
+                _progressByPlayerId[_playerId] = this;
+            }
+
+            // перечитываем данные уже из своего файла Player_<playerId>.save
+            _isNewPlayer = false;
+            _loadedSaveData = null;
+            LoadData();
+            OnPlayerLoaded?.Invoke();
+            InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
         }
 
         void LoadData()
@@ -403,7 +443,7 @@ namespace Assets.Scripts.Player
                 Debug.LogWarning("[PlayerProgress] NotificationManager не найден. Уведомление пропущено.");
                 return;
             }
-            
+
             if (StatPointsAvailable > 0)
             {
                 NotificationManager.Instance.ShowTopNote(
@@ -697,7 +737,7 @@ namespace Assets.Scripts.Player
             }
             else
             {
-                Debug.LogError("[PlayerProgress] Save: позиция недоступна! Используется дефолтная.");
+                Debug.LogWarning("[PlayerProgress] Save: позиция недоступна! Используется дефолтная.");
                 // Оставляем дефолтные значения из PlayerSaveData
                 saveData.playerPositionX = defaultPlayerSpawnPoint.x;
                 saveData.playerPositionY = defaultPlayerSpawnPoint.y;
@@ -732,7 +772,7 @@ namespace Assets.Scripts.Player
             File.WriteAllText(path, json);
 
             // Debug.Log($"[PlayerProgress] Сохранено в {path}");
-            // Debug.Log($"Сохранено из [{noteFrom}]");
+            Debug.Log($"Сохранено из [{noteFrom}]");
 
         }
 

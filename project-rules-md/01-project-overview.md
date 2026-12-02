@@ -62,39 +62,69 @@ Assets/
 ## Структура сцен (верхний уровень)
 
 **MainMenu:**
-
-- GameAssets (глобальные менеджеры)
-- MainMenuManager
-- EventSystem
-- Camera
-- Canvas_MainMenu
-
+[Scene_MainMenu_Hierarchy_AI_Context.md](./project-rules-md/Scene_MainMenu_Hierarchy_AI_Context.md)
 **GameWorld:**
+[Scene_GameWorld_Hierarchy_AI_Context.md](./project-rules-md/Scene_GameWorld_Hierarchy_AI_Context.md)
 
-- GameAssets (глобальные менеджеры)
-- WorldManagers (сценовые мир-менеджеры)
-- GameManagers (сценовые UI-менеджеры)
-- InventoryManager
-- PanelsController
-- ---Player---
-- Cameras
-- UICanvases
-- EventSystem
-- NavMeshBacker
-- \_Env, Interactables, NPC_1, Robot_George, **CreatureSpawner**
+
 
 **Архитектурное решение:**
 
-- Глобальные менеджеры (`GameController`, `PlayerProgress`, `GameTimeUpdater`, `LoadingScreenManager`, `AudioManager`, `LanguageManager`) живут на `GameAssets` в обеих сценах, `DontDestroyOnLoad`.
-- Сценовые мир-менеджеры (`CorpseManager`, `LootBagManager`, `TamingManager`, `WorldManager`) — на `WorldManagers`, создаются `WorldBootstrap`'ом через `AddComponent`.
-- Сценовые UI-менеджеры (`HUDManager`, `UIManager`, `PauseManager`, `DeathScreenManager`, `NotificationManager`, `TooltipManager`, `ContextMenuManager`, `CharacterPreviewManager`, `CombatAudioManager`, `ArrowPool`, `AimUI`, `EntityInfoPanelManager`, `DamageNumberPool`) — на `GameManagers`.
-- `ChestUIManager` — на `InventoryManager` (рядом с `InventoryManager`).
-- `PanelsUIController` + `RadialMenuController` — на `PanelsController`.
-- Менеджеры инвентаря/UI, создаваемые в рантайме (`PlayerController`, `PlayerSurvivalSystem`, `InventoryManager`, `ChestUIManager`) — на `---Player---` / `InventoryManager`.
-- **Полная иерархия (с вложенностью и компонентами) — по скриншоту:** `Screenshots/scene-hierarchy.png` (обновляется по необходимости, не входит в `.md`).
+*1. Глобальный слой — `GameAssets` (MainMenu + GameWorld, `DontDestroyOnLoad`)*
+
+- Компоненты прямо на объекте `GameAssets`: `GameAssets`, `LoadingScreenManager`, `AudioManager`, `LanguageManager`. Их `Awake` вызывает Unity — кодом не создаются (иначе дубли).
+- `GameAssets` = единая точка доступа к данным: `GameSettings`, `ItemDatabase`, `RecipeDatabase`, `CreatureDatabase`, `CreatureGlobalConfig`, префабы (`PlayerCorpsePrefab`, `LootBagPrefab`), ссылки UI (`CharacterPreviewImageRect`, `PanelsUIController`), конфиги (`NotificationSoundConfig`, `RadialMenuGlobalConfig`). Ссылки проверяются в `ValidateReferences()` (LogError при пустых).
+- Дочерние GameObject'ы создаются в `Awake` через `CreateChildManager<T>()`:
+  - `InventoryEventsHub` — глобальный хаб событий инвентаря;
+  - `GameController` — `Initialize(GameSettings)` → `SessionMode.Initialize(settings)`, сохранение прогресса в `OnApplicationQuit`, `QuitGame()`;
+  - `GameTimeUpdater` — после создания вызывается `GameTime.Initialize()`.
+- `PlayerProgress` **больше не глобальный менеджер** (создание в `GameAssets` закомментировано) — это компонент игрока, доступ через `player.GetComponent<PlayerProgress>()`.
+- Защита от дубликата: повторный `GameAssets` при возврате в MainMenu уничтожает свой GameObject целиком; `Instance` сбрасывается в `OnDestroy` только у primary-экземпляра (`_isPrimary`).
+- Дочерним менеджерам `DontDestroyOnLoad` не вызывается — наследуется от родителя.
+
+*2. Режим сессии — `SessionMode` (static)*
+
+- Кэширует `GameSettings`; инициализируется из `GameController.Initialize`.
+- `IsMultiplayer`, `ShouldPauseTimeScale`, `DeathScreenFreezesWorld`, `SingleplayerPauseTimeScale`.
+- `IsServer` = `!IsMultiplayer || NetworkManager.Singleton.IsServer` — используется как guard для сейвов и спавна лута (на клиенте no-op).
+- Централизованные значения: время жизни трупов/сумок/стрел, размеры инвентарей существ и трупов, параметры пула стрел.
+
+*3. Сценовый мир-слой — `WorldBootstrap` на `WorldManagers` (GameWorld)*
+
+- Не `DontDestroyOnLoad` — умирает вместе со сценой; синглтон с защитой от дубликата.
+- В `Awake` менеджеры **не** создаются (порядок `Awake` между объектами не гарантирован) — только в `Start` → корутина.
+- Создаёт через `AddComponent` + `Initialize(...)`: `CorpseManager`, `LootBagManager`, `TamingManager`, `WorldManager(chunkSize, loadRadiusInChunks, saveInterval)`.
+- Настройки чанков сериализуются на самом `WorldBootstrap`.
+
+*4. Сценовый UI-слой (GameWorld)*
+
+- `GameManagers`: `HUDManager`, `UIManager`, `PauseManager`, `DeathScreenManager`, `NotificationManager`, `TooltipManager`, `ContextMenuManager`, `CharacterPreviewManager` [off], `CombatAudioManager`, `ArrowPool`, `AimUI`, `EntityInfoPanelManager`, `DamageNumberPool`, **`ChestUIManager`** (перенесён сюда с `InventoryManager`).
+- `PanelsController`: `PanelsUIController`, `RadialMenuController`.
+- Игрок: `PlayerController`, `PlayerSurvivalSystem`, `PlayerProgress`, `InventoryManager` — на `---Player---` / дочернем `InventoryManager`, создаются в рантайме.
+- UI-презентация — отдельные Canvas'ы под `UICanvases` (HUD, Inventory, RadialMenu, Pause, DeathScreen, ContextMenu, Notifications, EntityInfo, DamageNumber и т.д.), логика — в менеджерах выше.
+
+*5. Сетевой слой (задел NGO)*
+
+- `NetworkStarter` в MainMenu: `NetworkManager`, `UnityTransport`, `MainMenuNetwork`.
+- Хост: `StartHost()` → при успехе `NetworkManager.SceneManager.LoadScene("GameWorld", Single)`; при `false` сцена не грузится.
+- Клиент: только `StartClient()`, сцену получает от хоста через SceneEvent (`EnableSceneManagement`).
+- Обычный `SceneManager.LoadScene` для сетевой игры не используется — иначе динамические `NetworkObject`'ы (игрок) уничтожаются.
+
+*6. Правила размещения новых менеджеров*
+
+- Нужен между сценами / без UI-ссылок → дочерний объект `GameAssets`.
+- Нужны ссылки на сценовый UI → компонент на `GameManagers` / `PanelsController`.
+- Живёт только в мире и грузит сейвы → создаётся `WorldBootstrap`'ом на `WorldManagers`.
+- Полный дамп иерархии: `Scene_GameWorld_Hierarchy_AI_Context.md`, `Scene_MainMenu_Hierarchy_AI_Context.md` (+ скриншот `Screenshots/scene-hierarchy.png` при необходимости).
 
 **Порядок загрузки GameWorld:**
-`WorldBootstrap.Start` → ждёт `GameAssets` → создаёт 4 сценовых менеджера → ждёт `PlayerProgress.playerController` → `LoadingScreenManager.RegisterTask(...)` × 4 → `StartLoading()`.
+
+1. `WorldBootstrap.Awake` — только `Instance`, без создания менеджеров.
+2. `WorldBootstrap.Start` → `BootstrapRoutine()`: ожидание `GameAssets.Instance` (таймаут 5 с → LogError и выход).
+3. `CreateWorldManagers()` — 4 менеджера + `Initialize`.
+4. Ожидание `PlayerController.LocalPlayer` (регистрируется в `PlayerController.Awake`), затем `yield return null`, чтобы отработал `PlayerController.Start()`.
+5. Берётся позиция игрока (fallback `(140, 10, 1)`), `LoadingScreenManager.RegisterTask(...)` × 4: трупы → сумки → прирученные → мир (`LoadWorldAsync(playerPos)`).
+6. `yield return null` → `lsm.StartLoading()`.
 
 ## Правила работы в чате + Формат выдачи файлов в чате
 

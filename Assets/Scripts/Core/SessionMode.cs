@@ -23,13 +23,22 @@ namespace Assets.Scripts.Core
         /// </summary>
         public static bool IsMultiplayer => _settings != null && _settings.isMultiplayer;
 
+
         /// <summary>
         /// ДОБАВЛЕНО (Пункт 9): в сингле всегда сервер. При NGO — NetworkManager.Singleton.IsServer.
         /// ПРАВКА (Пункт 11b): убрано "|| true" — выражение было тождественно истинным,
         /// из-за чего guard'ы Пунктов 9 и 10 (no-op Save / CreateLootBag на клиенте) не работали.
         /// </summary>
         //удалить: public static bool IsServer => !IsMultiplayer || true; // TODO: заменить на NGO
-        public static bool IsServer => !IsMultiplayer; // TODO: заменить на NetworkManager.Singleton.IsServer при NGO
+        //удалить: public static bool IsServer => !IsMultiplayer; // TODO: заменить на NetworkManager.Singleton.IsServer при NGO
+
+        /// <summary>
+        /// Исправление: true — этот экземпляр является сервером. Раньше (Пункт 9): в одиночной игре сервер.
+        /// Теперь NGO — NetworkManager.Singleton.IsServer.
+        /// </summary>
+        // //удалить // public static bool IsServer => !IsMultiplayer; // TODO: привязать к NetworkManager.Singleton.IsServer
+        public static bool IsServer =>
+            !IsMultiplayer || (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsServer);
 
         /// <summary>
         /// true — если пауза должна останавливать Time.timeScale.

@@ -9,6 +9,7 @@ namespace Assets.Scripts.UI
 {
     public class MainMenuManager : MonoBehaviour
     {
+        public GameObject MainMenuanvas;
         public GameObject MainMenuPanel;
         public GameObject SettingsPanel;
         public String GameScene;
@@ -16,6 +17,10 @@ namespace Assets.Scripts.UI
 
         [SerializeField] private SettingsPanelController _settingsController;
 
+        private void Awake()
+        {
+            if (MainMenuanvas != null) MainMenuanvas.SetActive(true);
+        }
 
         public void SetCursorVisible(bool isCursorVisible)
         {

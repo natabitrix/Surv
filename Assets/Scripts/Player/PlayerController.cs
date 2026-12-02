@@ -32,9 +32,6 @@ namespace Assets.Scripts.Player
         [Tooltip("Все канвасы UI сгруппированы в пустом gameobject UI и скрыты на сцене чтобы не мешать, указать этот UI тут")]
         public GameObject UI;
 
-        // public PlayerEquipment equipment;
-        // public PlayerBuildMode buildMode;
-        // public ItemUsageSystem itemUsageSystem;
         private PlayerEquipment _equipment;
         private PlayerBuildMode _buildMode;
         private ItemUsageSystem _itemUsageSystem;
@@ -59,8 +56,53 @@ namespace Assets.Scripts.Player
         public Vector2 LookInput => _input != null ? _input.look : Vector2.zero;
         public bool IsMounted { get; private set; } = false;
         public bool SprintInput => _input != null ? _input.sprint : false;
-        
+
         public bool IsAlive() => _survivalSystem.IsAlive();
+
+        /// <summary>
+        /// Пункт 1: PlayerId приходит из PlayerNetworkIdentity после сетевого спавна,
+        /// когда OwnerClientId уже известен. Заодно определяется, кто из игроков локальный.
+        /// </summary>
+        public void SetPlayerId(string playerId, bool isLocalOwner)
+        {
+            _playerId = playerId;
+
+            if (!AllPlayers.Contains(this))
+                AllPlayers.Add(this);
+
+            if (isLocalOwner)
+            {
+                LocalPlayer = this;
+                // локальный игрок должен читать ввод
+                if (_playerInput != null) _playerInput.enabled = true;
+                if (_input != null) _input.enabled = true;
+            }
+            else
+            {
+                // чужой игрок ввод не читает (см. Awake, Шаг 3.7b)
+                if (_playerInput != null) _playerInput.enabled = false;
+                if (_input != null) _input.enabled = false;
+
+                // Пункт: чужая камера не должна конкурировать за CinemachineBrain
+                // //удалить // if (LocalPlayer == this) LocalPlayer = AllPlayers.Find(p => p != this);
+                if (LocalPlayer == this) LocalPlayer = AllPlayers.Find(p => p != this);
+
+                // Отключаем управление камерой у не-владельца: иначе его vcam
+                // с приоритетом 100 перебивает vcam локального игрока.
+                if (_cameraManager != null) _cameraManager.enabled = false;
+
+                var vcams = GetComponentsInChildren<Unity.Cinemachine.CinemachineCamera>(true);
+                foreach (var vcam in vcams)
+                {
+                    // Исправление CS0122: m_Value — приватное поле PrioritySettings.
+                    // Публичный путь — свойство Value (оно же выставляет Enabled = true),
+                    // либо неявное преобразование int -> PrioritySettings.
+                    vcam.Priority = 0;
+                }
+            }
+
+            Debug.Log($"[PlayerController] {_playerId}: isLocalOwner={isLocalOwner}, LocalPlayer={(LocalPlayer != null ? LocalPlayer.PlayerId : "null")}");
+        }
 
         public void SetMounted(bool mounted)
         {
@@ -173,9 +215,9 @@ namespace Assets.Scripts.Player
             if (!AllPlayers.Contains(this))
                 AllPlayers.Add(this);
 
-            // Временно, пока нет NGO: LocalPlayer — всегда player_001
-            if (LocalPlayer == null || _playerId == "player_001")
-                LocalPlayer = this;
+            // // Временно, пока нет NGO: LocalPlayer — всегда player_001
+            // if (LocalPlayer == null || _playerId == "player_001")
+            //     LocalPlayer = this;
 
             _controller = GetComponent<CharacterController>();
             if (_controller == null)
@@ -251,6 +293,7 @@ namespace Assets.Scripts.Player
 
         private void Start()
         {
+
             _cinemachineTargetYaw = transform.eulerAngles.y;
 
             // Сбрасываем возможный мусор в input'е от Input System
@@ -286,6 +329,8 @@ namespace Assets.Scripts.Player
         private void Update()
         {
             if (this != LocalPlayer) return;
+
+            // Debug.Log($"[PlayerController] Player Position: {transform.position.x}, {transform.position.y}, {transform.position.z}");
 
             _hasAnimator = _animator != null;
 

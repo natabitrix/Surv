@@ -99,8 +99,10 @@ namespace Assets.Scripts.Core
                 yield break;
             }
 
-            Vector3 defaultPlayerSpawnPoint = new(140.740005f,8.30000019f,-1.15999997f);
+            Vector3 defaultPlayerSpawnPoint = new(140f, 10f, 1f);
             var playerPos = playerController != null ? playerController.transform.position : defaultPlayerSpawnPoint;
+
+            Debug.Log($"[WorldBootstrap] Player Position: {playerPos.x}, {playerPos.y}, {playerPos.z}");
 
             lsm.RegisterTask("Загрузка трупов...", CorpseManager.LoadAllCorpsesAsync());
             lsm.RegisterTask("Загрузка сумок...", LootBagManager.LoadAllLootBagsAsync());

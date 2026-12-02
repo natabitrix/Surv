@@ -55,11 +55,11 @@ namespace Assets.Scripts.Player
                 Debug.LogError($"[PlayerAimingSystem] Нет CameraManager на {gameObject.name}!");
 
             _panelsUIController = GameAssets.Instance.PanelsUIController;
-            if (GameAssets.Instance == null)
-                Debug.LogError($"[PlayerAimingSystem] Нет GameAssets на сцене!");
+            // if (GameAssets.Instance == null)
+            //     Debug.LogError($"[PlayerAimingSystem] Нет GameAssets на сцене!");
 
-            if (_panelsUIController == null)
-                Debug.LogError($"[PlayerAimingSystem] Нет PanelsUIController на сцене!");
+            // if (_panelsUIController == null)
+            //     Debug.LogError($"[PlayerAimingSystem] Нет PanelsUIController на сцене!");
         }
 
         private void Update()

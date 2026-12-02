@@ -46,6 +46,7 @@ namespace Assets.Scripts.UI
 
             // А вот теперь можно работать
             CreateHud();
+            if (HUDCanvas != null) HUDCanvas.SetActive(true);
         }
 
         private void OnDestroy()
