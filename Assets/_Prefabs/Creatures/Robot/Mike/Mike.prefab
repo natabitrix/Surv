@@ -1853,6 +1853,7 @@ GameObject:
   - component: {fileID: 7609769782476341794}
   - component: {fileID: 3300287804829299526}
   - component: {fileID: 6573617511189836977}
+  - component: {fileID: 5011636279822093069}
   m_Layer: 12
   m_Name: Mike
   m_TagString: Untagged
@@ -1933,7 +1934,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ff15c44bff5204847b7acdb036fde5fa, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Assets.Scripts.Creatures.BasicCreature
-  creatureDatabase: {fileID: 11400000, guid: 475c5b1ef39d77d43ab9f3523b647009, type: 2}
   creatureId: Robot_Mike
   torpor: 0
   maxTorpor: 100
@@ -1948,9 +1948,7 @@ MonoBehaviour:
   tamedBehavior: 2
   tamedFollowDistance: 2
   CorpseDragRigidbody: {fileID: 3512356945902052417}
-  CorpseCenterBone: {fileID: 8780938483867540727}
   InteractionCollider: {fileID: 2099628048732873009}
-  CorpseInteractionAnchor: {fileID: 8780938483867540727}
   CreatureRidingRiderAttachPoint: {fileID: 3697193186100890575}
   CreatureRidingDismountOffset: {x: 2, y: 0, z: 0}
   RagdollControllerRagdollSettings:
@@ -1970,6 +1968,33 @@ MonoBehaviour:
     angularDamp: 2
     velocityInherit: 0.1
   DieManually: 0
+--- !u!114 &5011636279822093069
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5486337336413749991}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 0
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  m_InScenePlacedDisabledByDefault: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  m_InScenePlaced: 0
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 1
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
 --- !u!1 &6023645851087777016
 GameObject:
   m_ObjectHideFlags: 0

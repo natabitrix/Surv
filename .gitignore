@@ -58,6 +58,7 @@ crashlytics-build.properties
 *.sln.iml
 
 copy_rename.py
+_AI_CONTEXT_.txt
 
 Assets/TextMesh\ Pro/
 Assets/_Recovery/

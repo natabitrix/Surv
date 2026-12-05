@@ -1,140 +1,300 @@
---- START OF FILE: Assets\Scripts\Core\WorldBootstrap.cs ---
+--- START OF FILE: Assets\Scripts\Creatures\Components\CreatureRiding.cs ---
 ```cs
-// Assets/Scripts/Core/WorldBootstrap.cs
-using System.Collections;
+// Assets/Scripts/Creatures/Components/CreatureRiding.cs
 using UnityEngine;
-using Assets.Scripts.Corpses;
-using Assets.Scripts.Loot;
-using Assets.Scripts.Creatures.Taming;
-using Assets.Scripts.UI;
-using System;
-using Unity.Collections;
-using UnityEngine.UIElements;
-using System.Collections.Generic;
 using Assets.Scripts.Player;
+using UnityEngine.AI;
 
-namespace Assets.Scripts.Core
+namespace Assets.Scripts.Creatures.Components
 {
-    /// <summary>
-    /// Лежит на WorldManagers в сцене GameWorld.
-    /// Создаёт сценовые менеджеры и запускает их загрузку через LoadingScreenManager.
-    /// НЕ DontDestroyOnLoad — умирает вместе со сценой.
-    /// </summary>
-    public class WorldBootstrap : MonoBehaviour
+    public class CreatureRiding : MonoBehaviour
     {
-        [Header("CorpseManager; LootBagManager; TamingManager; WorldManager")]
-        public static WorldBootstrap Instance { get; private set; }
+        private Creature _creature;
+        private bool _isRidden = false;
+        private Transform _riderAttachPoint;
+        private Vector3 _dismountOffset;
+        private PlayerController _rider;
+        private CameraManager _cameraManager;
 
-        [Header("WorldManager Settings")]
-        [SerializeField] private int _chunkSize = 32;
-        [SerializeField] private int _loadRadiusInChunks = 2;
-        [SerializeField] private float _saveInterval = 5f;
-
-        [field: Header("Loading Managers for info only")]
-        [field: SerializeField, ReadOnly, TextArea(4, 2)]
-        public string LoadingManagers { get; private set; } = "CorpseManager\nLootBagManager\nTamingManager\nWorldManager";
-
-        public CorpseManager CorpseManager { get; private set; }
-        public LootBagManager LootBagManager { get; private set; }
-        public TamingManager TamingManager { get; private set; }
-        public WorldManager WorldManager { get; private set; }
-
-        private bool _isBootstrapped = false;
+        public bool IsRidden => _isRidden;
+        public Transform RiderAttachPoint => _riderAttachPoint;
+        public Vector3 DismountOffset => _dismountOffset;
+        public PlayerController Rider => _rider;
+        public Creature RidingCreature => _creature;
 
         private void Awake()
         {
-            if (Instance != null && Instance != this)
-            {
-                Destroy(gameObject);
-                return;
-            }
-            Instance = this;
-            // НЕ создаём менеджеры здесь. GameAssets может быть ещё не готов
-            // (порядок Awake в Unity не гарантирован между объектами).
+            _creature = GetComponent<Creature>();
+            if (_creature == null)
+                Debug.LogError($"[CreatureRiding] Нет Creature на {gameObject.name}!");
+
+            if(_rider != null) 
+                _cameraManager = _rider.GetComponent<CameraManager>();
+
+            _riderAttachPoint = _creature.CreatureRidingRiderAttachPoint;
+            _dismountOffset = _creature.CreatureRidingDismountOffset;
         }
 
-        private void Start()
-        {
-            if (_isBootstrapped) return;
-            _isBootstrapped = true;
+        // ==========================================
+        // === ПРОВЕРКИ ===
+        // ==========================================
 
-            StartCoroutine(BootstrapRoutine());
+        public bool CanBeMounted()
+        {
+            if (_creature == null) return false;
+            if (_isRidden) return false;
+            if (!_creature.tamed) return false;
+            if (_creature.knockedOut) return false;
+            if (_creature.IsDead()) return false;
+            if (!_creature.IsAlive()) return false;
+            if (_creature.Data == null) return false;
+            if (!_creature.Data.canBeRidden) return false;
+            if (_riderAttachPoint == null) return false;
+            return true;
         }
 
-        private IEnumerator BootstrapRoutine()
+        // ==========================================
+        // === MOUNT / DISMOUNT ===
+        // ==========================================
+
+        public bool Mount(PlayerController rider)
         {
-            // Debug.Log("[WorldBootstrap] Старт загрузки GameWorld...");
+            if (rider == null) return false;
+            if (!CanBeMounted()) return false;
 
-            // 1. Ждём GameAssets (DontDestroyOnLoad-объект, который мог быть создан
-            //    как до, так и после Awake WorldBootstrap).
+            _rider = rider;
+            _isRidden = true;
 
-            float waitTimer = 0f;
-            while (GameAssets.Instance == null)
+            if (_creature.Agent != null && _creature.Agent.enabled && _creature.Agent.isOnNavMesh)
             {
-                waitTimer += Time.unscaledDeltaTime;
-                if (waitTimer > 5f)
-                {
-                    Debug.LogError("[WorldBootstrap] GameAssets не появился за 5 секунд! " +
-                                   "Проверь, что [GameAssets] есть в сцене GameWorld.");
-                    yield break;
-                }
-                yield return null;
-            }
-
-            // Debug.Log("[WorldBootstrap] GameAssets OK.");
-
-            // 2. Создаём сценовые менеджеры — теперь GameAssets гарантированно есть.
-            CreateWorldManagers();
-
-            // 3. Ждём PlayerController — он регистрируется в PlayerProgress из PlayerController.Awake.
-            while (PlayerController.LocalPlayer == null)
-                yield return null;
-
-            var playerController = PlayerController.LocalPlayer;
-            yield return null; // дать PlayerController.Start() выполниться
-
-            // 4. Регистрируем задачи.
-            var lsm = LoadingScreenManager.Instance;
-            if (lsm == null)
-            {
-                Debug.LogError("[WorldBootstrap] LoadingScreenManager == null!");
-                yield break;
+                _creature.Agent.isStopped = true;
+                _creature.Agent.velocity = Vector3.zero;
+                _creature.Agent.updateRotation = false;
             }
 
-            Vector3 defaultPlayerSpawnPoint = new(140f, 10f, 1f);
-            var playerPos = playerController != null ? playerController.transform.position : defaultPlayerSpawnPoint;
+            var rc = rider.GetComponent<RidingController>();
+            if (rc != null) rc.Mount(this);
+            else Debug.LogWarning("[CreatureRiding.Mount] У игрока нет RidingController.");
 
-            Debug.Log($"[WorldBootstrap] Player Position: {playerPos.x}, {playerPos.y}, {playerPos.z}");
-
-            lsm.RegisterTask("Загрузка трупов...", CorpseManager.LoadAllCorpsesAsync());
-            lsm.RegisterTask("Загрузка сумок...", LootBagManager.LoadAllLootBagsAsync());
-            lsm.RegisterTask("Загрузка прирученных...", TamingManager.LoadAllTamingCreaturesAsync());
-            lsm.RegisterTask("Загрузка мира...", WorldManager.LoadWorldAsync(playerPos));
-
-            yield return null;
-            lsm.StartLoading();
+            Debug.Log($"[CreatureRiding] {_creature.GetDisplayName()} оседлано.");
+            return true;
         }
 
-        private void CreateWorldManagers()
+
+        public bool Dismount()
         {
-            CorpseManager = gameObject.AddComponent<CorpseManager>();
-            CorpseManager.Initialize();
+            if (!_isRidden) return false;
 
-            LootBagManager = gameObject.AddComponent<LootBagManager>();
-            LootBagManager.Initialize();
+            var rider = _rider;
+            _rider = null;
+            _isRidden = false;
 
-            TamingManager = gameObject.AddComponent<TamingManager>();
-            TamingManager.Initialize();
+            if (_creature.Agent != null && _creature.Agent.enabled && _creature.Agent.isOnNavMesh)
+            {
+                _creature.Agent.isStopped = false;
+                _creature.Agent.updateRotation = true;
+            }
 
-            WorldManager = gameObject.AddComponent<WorldManager>();
-            WorldManager.Initialize(_chunkSize, _loadRadiusInChunks, _saveInterval);
+            if (rider != null && rider.RidingController != null)
+            {
+                rider.RidingController.Dismount(this);
+            }
+
+            Debug.Log($"[CreatureRiding] {_creature.GetDisplayName()} — игрок спешился.");
+            return true;
         }
 
-        private void OnDestroy()
+        public void ForceDismount()
         {
-            if (Instance == this) Instance = null;
+            if (!_isRidden) return;
+            Dismount();
+        }
+
+        // ==========================================
+        // === TICK (Подпункт 3) ===
+        // ==========================================
+
+        public void TickRidden(Vector2 move, Vector2 look, bool sprint, bool jump)
+        {
+            if (_creature == null) { Debug.Log("_creature == null"); return; }
+            if (_creature.Agent == null) { Debug.Log("_creature.Agent == null"); return; }
+            if (!_creature.Agent.enabled) { Debug.Log("!_creature.Agent.enabled"); return; }
+            if (!_creature.Agent.isOnNavMesh) { Debug.Log("!_creature.Agent.isOnNavMesh"); return; }
+
+            // === Селфи: не вращаем существо ===
+            bool isSelfie = _cameraManager != null && _cameraManager.IsSelfie;
+            if (isSelfie)
+                look = Vector2.zero;
+
+            var agent = _creature.Agent;
+
+            // === 1. Поворот по look.x ===
+            if (Mathf.Abs(look.x) > 0.01f)
+            {
+                float creatureTurnSpeedMult = 1f;
+                float yaw = look.x * creatureTurnSpeedMult * Time.deltaTime;
+                _creature.transform.Rotate(Vector3.up, yaw, Space.World);
+            }
+
+            // === 2. Движение по move ===
+            float speed = sprint ? _creature.RideSprintSpeed : _creature.RideSpeed;
+
+            Vector3 dir = _creature.transform.forward * move.y + _creature.transform.right * move.x;
+            dir.y = 0f;
+
+            if (dir.sqrMagnitude > 0.01f)
+            {
+                dir.Normalize();
+                agent.isStopped = false;
+                agent.velocity = dir * speed;
+            }
+            else
+            {
+                agent.isStopped = true;
+                agent.velocity = Vector3.zero;
+            }
         }
     }
 }
 ```
---- END OF FILE: Assets\Scripts\Core\WorldBootstrap.cs ---
+--- END OF FILE: Assets\Scripts\Creatures\Components\CreatureRiding.cs ---
+
+--- START OF FILE: Assets\Scripts\Player\RidingController.cs ---
+```cs
+// Assets/Scripts/Player/RidingController.cs
+using UnityEngine;
+using UnityEngine.AI;
+using Assets.Scripts.Creatures.Components;
+
+namespace Assets.Scripts.Player
+{
+    public class RidingController : MonoBehaviour
+    {
+        private PlayerController _playerController;
+
+        private bool _isMounted = false;
+        private CreatureRiding _currentMount;
+
+        private Transform _savedParent;
+        private Vector3 _savedLocalPosition;
+        private Quaternion _savedLocalRotation;
+        private Vector3 _savedLocalScale;
+
+        public bool IsMounted => _isMounted;
+        public CreatureRiding CurrentMount => _currentMount;
+
+        private void Awake()
+        {
+            _playerController = GetComponent<PlayerController>();
+            if (_playerController == null)
+                Debug.LogError("[RidingController] PlayerController не найден!");
+        }
+
+        public void Mount(CreatureRiding mount)
+        {
+            if (mount == null || _isMounted) return;
+            if (mount.RiderAttachPoint == null)
+            {
+                Debug.LogError("[RidingController.Mount] RiderAttachPoint == null!");
+                return;
+            }
+
+            _currentMount = mount;
+            _isMounted = true;
+
+            _savedParent = transform.parent;
+            _savedLocalPosition = transform.localPosition;
+            _savedLocalRotation = transform.localRotation;
+            _savedLocalScale = transform.localScale;
+
+            // Включаем анимацию езды и триггер прыжка (если нужно)
+            if (_playerController != null)
+            {
+                _playerController.SetMounted(true);
+                if (_playerController.PlayerAnimator != null)
+                    _playerController.PlayerAnimator.SetTrigger("Mounting"); // Дергаем прыжок
+            }
+
+            transform.SetParent(mount.RiderAttachPoint, worldPositionStays: false);
+            transform.localPosition = Vector3.zero;
+            transform.localRotation = Quaternion.identity;
+
+            // Компенсация scale
+            Vector3 parentScale = mount.RiderAttachPoint.lossyScale;
+            transform.localScale = new Vector3(
+                parentScale.x != 0f ? 1f / parentScale.x : 1f,
+                parentScale.y != 0f ? 1f / parentScale.y : 1f,
+                parentScale.z != 0f ? 1f / parentScale.z : 1f
+            );
+
+            Debug.Log($"[RidingController] Mount → {mount.gameObject.name}");
+        }
+
+        public void Dismount(CreatureRiding mount)
+        {
+            if (!_isMounted) return;
+
+            Vector3 dismountPos = FindDismountPosition(mount);
+
+            transform.SetParent(_savedParent, worldPositionStays: false);
+            transform.position = dismountPos;
+            transform.localRotation = _savedLocalRotation;
+            transform.localScale = _savedLocalScale;
+
+            if (_playerController != null)
+            {
+                _playerController.SetMounted(false);
+                if (_playerController.PlayerAnimator != null)
+                    _playerController.PlayerAnimator.SetTrigger("Dismounting"); // Дергаем прыжок при спешивании
+            }
+
+            _currentMount = null;
+            _isMounted = false;
+
+            Debug.Log("[RidingController] Dismount");
+        }
+
+        private Vector3 FindDismountPosition(CreatureRiding mount)
+        {
+            if (mount == null) return transform.position;
+
+            Vector3 basePos = mount.transform.position;
+            Vector3 offset = mount.transform.TransformDirection(mount.DismountOffset);
+            Vector3 target = basePos + offset;
+
+            if (NavMesh.SamplePosition(target, out NavMeshHit hit, 3f, NavMesh.AllAreas))
+                return hit.position;
+
+            return basePos + Vector3.up * 0.1f;
+        }
+
+
+        // ==========================================
+        // === ПРИНУДИТЕЛЬНОЕ СПЕШИВАНИЕ ПРИ ВЫХОДЕ ===
+        // ==========================================
+
+        private void OnApplicationQuit()
+        {
+            ForceDismountIfMounted();
+        }
+
+        private void OnDestroy()
+        {
+            ForceDismountIfMounted();
+        }
+
+        private void ForceDismountIfMounted()
+        {
+            if (_isMounted && _currentMount != null)
+            {
+                // Вызываем напрямую у существа, чтобы оно тоже сбросило состояние
+                _currentMount.ForceDismount();
+            }
+        }
+
+
+
+    }
+}
+```
+--- END OF FILE: Assets\Scripts\Player\RidingController.cs ---
