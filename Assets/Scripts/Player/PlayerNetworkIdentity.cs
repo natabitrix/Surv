@@ -34,7 +34,7 @@ namespace Assets.Scripts.Player
             else
                 Debug.LogError("[PlayerNetworkIdentity] PlayerController не найден на игроке!", this);
 
-            Debug.Log($"[PlayerNetworkIdentity] PlayerId = {playerId} (OwnerClientId={OwnerClientId}, IsOwner={IsOwner})");
+            // Debug.Log($"[PlayerNetworkIdentity] PlayerId = {playerId} (OwnerClientId={OwnerClientId}, IsOwner={IsOwner})");
         }
     }
 }

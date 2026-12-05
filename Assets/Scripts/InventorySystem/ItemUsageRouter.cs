@@ -16,14 +16,11 @@ namespace Assets.Scripts.InventorySystem
     /// </summary>
     public class ItemUsageRouter : MonoBehaviour
     {
-        [Header("Player Context")]
         private PlayerEquipment _equipment;
         private PlayerBuildMode _buildMode;
         private ItemUsageSystem _itemUsageSystem;
         private PlayerProgress _progress;
-
-        [SerializeField] private PanelsUIController _panelsController;
-
+        private PanelsUIController _panelsUIController;
         private int _accumulatedFoodCount = 0;
         private Item _currentFoodItem = null;
 
@@ -52,25 +49,33 @@ namespace Assets.Scripts.InventorySystem
         {
             _equipment = GetComponent<PlayerEquipment>();
             if (_equipment == null)
-                Debug.LogError($"PlayerEquipment is missing on {gameObject.name}!", this);
+                Debug.LogError($"[ItemUsageRouter] PlayerEquipment is missing on {gameObject.name}!", this);
 
             _buildMode = GetComponent<PlayerBuildMode>();
             if (_buildMode == null)
-                Debug.LogError($"PlayerBuildMode is missing on {gameObject.name}!", this);
+                Debug.LogError($"[ItemUsageRouter] PlayerBuildMode is missing on {gameObject.name}!", this);
 
             _itemUsageSystem = GetComponent<ItemUsageSystem>();
             if (_itemUsageSystem == null)
-                Debug.LogError($"ItemUsageSystem is missing on {gameObject.name}!", this);
+                Debug.LogError($"[ItemUsageRouter] ItemUsageSystem is missing on {gameObject.name}!", this);
 
             _progress = GetComponent<PlayerProgress>();
             if (_progress == null)
-                Debug.LogError($"PlayerProgress is missing on {gameObject.name}!", this);
+                Debug.LogError($"[ItemUsageRouter] PlayerProgress is missing on {gameObject.name}!", this);
+
+        }
+
+        private void Start()
+        {
+            _panelsUIController = PanelsUIController.Instance;
+            if (_panelsUIController == null)
+                Debug.LogError($"[ItemUsageRouter] PanelsUIController is NULL!", this);
         }
 
         // === Игрок: экип / еда / постройка ===
         private void UseFromPlayerInventory(InventorySlot slot, SlotOwner owner, int localIndex, InventorySlotUI ui)
         {
-            
+
             if (_progress == null) return;
 
             var item = slot.item;
@@ -119,7 +124,7 @@ namespace Assets.Scripts.InventorySystem
                     _equipment.Unequip();
                     _buildMode.ExitBuildMode();
                     _buildMode.StartBuildMode(item, globalIndex);
-                    _panelsController.CloseAllPanels();
+                    _panelsUIController.CloseAllPanels();
                     break;
             }
 

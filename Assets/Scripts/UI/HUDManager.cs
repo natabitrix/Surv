@@ -1,104 +1,98 @@
 // Assets/Scripts/UI/HUDManager.cs
-using System.Collections.Generic;
-using UnityEngine;
-using Assets.Scripts.Core;
-using Assets.Scripts.Player;
 using System.Collections;
+using UnityEngine;
+using Assets.Scripts.Player;
 
 namespace Assets.Scripts.UI
 {
+    /// <summary>
+    /// Глобальный менеджер HUD. Живёт на сцене (или в глобальном сервисе).
+    /// Ждёт появления локального игрока, создаёт HUDView и инициализирует его.
+    /// Один HUD на клиент: у каждого клиента свой LocalPlayer.
+    /// Поддерживает перепривязку при смене/респавне локального игрока.
+    /// </summary>
     public class HUDManager : MonoBehaviour
     {
+        [Header("Префаб HUD")]
+        [Tooltip("Ассет префаба HUD из Project. Менеджер создаёт его экземпляр и инициализирует.")]
+        [SerializeField] private HUDView hudPrefab;
 
-        public GameObject HUDCanvas;
-        public GameObject HUDStatContainer;
-        public GameObject HUDStatPrefab;
+        private HUDView _hud;
+        private PlayerController _boundPlayer;
 
-        private List<StatUI> _hudStats = new();
-        private PlayerProgress _playerProgress;
-        private PlayerSurvivalSystem _survival;
-
-        // Статы, которые должны быть в HUD
-        private static readonly StatType[] HUDStatTypes = {
-            StatType.Health,
-            StatType.Stamina,
-            StatType.Food,
-            StatType.Water,
-            StatType.Weight,
-            StatType.XP,
-            StatType.Oxygen
-        };
-
-        // private void Start()
-        // {
-        //     CreateHud();
-
-        //     if (HUDCanvas != null) HUDCanvas.SetActive(true);
-        // }
-
+        /// <summary>
+        /// Ждёт появления локального игрока и создаёт/привязывает HUD.
+        /// Если у вас есть событие смены локального игрока — подпишитесь на него,
+        /// чтобы HUD перепривязывался без перезагрузки сцены.
+        /// </summary>
         private IEnumerator Start()
         {
-            // Ждем, пока LocalPlayer не появится
             while (PlayerController.LocalPlayer == null)
-            {
                 yield return null;
-            }
 
-            // А вот теперь можно работать
-            CreateHud();
-            if (HUDCanvas != null) HUDCanvas.SetActive(true);
+            BindToLocalPlayer(PlayerController.LocalPlayer);
+
+            // Если у вас есть событие смены локального игрока — подпишитесь:
+            // PlayerController.OnLocalPlayerChanged += BindToLocalPlayer;
         }
 
-        private void OnDestroy()
+        /// <summary>
+        /// Привязывает HUD к указанному игроку. При повторном вызове с тем же игроком
+        /// ничего не делает. При смене игрока переинициализирует существующий HUD
+        /// новыми системами (старые подписки StatUI снимутся, новые установятся).
+        /// </summary>
+        /// <param name="player">Локальный игрок, чьи статы должен показывать HUD.</param>
+        private void BindToLocalPlayer(PlayerController player)
         {
-            // Очистка списка, чтобы не было утечек памяти при перезагрузке сцены
-            _hudStats.Clear();
-        }
+            if (player == null || _boundPlayer == player) return;
 
-        private void CreateHud()
-        {
-            if (HUDStatPrefab == null) return;
+            _boundPlayer = player;
 
-            // Получаем ссылки на системы ТЕКУЩЕГО локального игрока
-            var localPlayer = PlayerController.LocalPlayer;
-            if (localPlayer == null)
+            if (_hud == null)
+                _hud = Instantiate(hudPrefab);
+
+            var progress = player.GetComponent<PlayerProgress>();
+            var survival = player.GetComponent<PlayerSurvivalSystem>();
+
+            if (progress == null || survival == null)
             {
-                Debug.LogError("[HUDManager] LocalPlayer not found! HUD cannot be created.");
+                Debug.LogError($"[HUDManager] Player {player.name} missing PlayerProgress or PlayerSurvivalSystem!");
                 return;
             }
 
-            var progress = localPlayer.GetComponent<PlayerProgress>();
-            var survival = localPlayer.GetComponent<PlayerSurvivalSystem>();
-
-            // Очищаем старые строки
-            foreach (Transform child in HUDStatContainer.transform)
-                Destroy(child.gameObject);
-
-            foreach (var stat in HUDStatTypes)
-            {
-                GameObject obj = Instantiate(HUDStatPrefab, HUDStatContainer.transform);
-                if (obj.TryGetComponent<StatUI>(out var row))
-                {
-                    row.statType = stat;
-                    // === ВАЖНО: Инициализируем конкретными системами ===
-                    row.Initialize(progress, survival);
-                    _hudStats.Add(row);
-                }
-
-                if (stat == StatType.Oxygen)
-                {
-                    // obj.SetActive(false);
-                }
-            }
+            _hud.Initialize(progress, survival);
+            _hud.SetVisible(true);
         }
 
-        // Этот метод можно оставить для ручного обновления, если нужно
-        private void RefreshAll()
+        /// <summary>
+        /// Показывает или скрывает HUD. Если экземпляр ещё не создан —
+        /// создаёт его (при наличии локального игрока) и показывает.
+        /// Вызывается из UIManager при смерти/респавне/паузе.
+        /// </summary>
+        /// <param name="visible">true — показать, false — скрыть.</param>
+        public void SetVisible(bool visible)
         {
-            foreach (var row in _hudStats)
+            if (_hud == null)
             {
-                row.Refresh();
+                // Если HUD ещё не создан, но игрок есть — создаём и показываем
+                if (PlayerController.LocalPlayer != null)
+                    BindToLocalPlayer(PlayerController.LocalPlayer);
             }
+
+            _hud?.SetVisible(visible);
+        }
+
+        /// <summary>Показать HUD.</summary>
+        public void Show() => SetVisible(true);
+
+        /// <summary>Скрыть HUD.</summary>
+        public void Hide() => SetVisible(false);
+
+        private void OnDestroy()
+        {
+            // PlayerController.OnLocalPlayerChanged -= BindToLocalPlayer;
+            _hud = null;
+            _boundPlayer = null;
         }
     }
 }

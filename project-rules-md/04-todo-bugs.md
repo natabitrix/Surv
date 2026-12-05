@@ -15,9 +15,10 @@
 ## 🐛 Открытые баги
 
 > Подтверждённые проблемы с известным воспроизведением или очевидной ошибкой в коде.
-
+- [ ] **`PlayerInputHandler.OnEnable` падает с NRE, если `_hotbarActions` не инициализирован** — `OnEnable` вызывается из `SetPlayerId` до `Start`, а `_hotbarActions` создаётся в `Start`. Нужно перенести инициализацию в `Awake` и добавить null-проверки для `InputActionReference`. Файл: `PlayerInputHandler.cs`.
+- [ ] **`EngramUI.OnEngramPointsChanged` обращается к удалённому `InventoryView.engramPointsText`** — теперь текст обновляется через `InventoryView.SetEngramPoints(int)`. Файл: `EngramUI.cs`.
+- [ ] **`MainMenuManager` и `MainMenuNetwork` дублируют ответственность** — `MainMenuNetwork` знает про кнопки, `MainMenuManager` — про сеть. Требуется разделение: `MainMenuNetwork` только сеть, `MainMenuManager` — UI и блокировка кнопок. Файлы: `MainMenuManager.cs`, `MainMenuNetwork.cs`.
 - [ ] **`CurrentSource is Creature` в `InventoryManager.DropItemsFromChest`** — источник инвентаря существа всегда `CreatureInteractable`, проверка никогда не срабатывает → `TamingManager.UpdateSave` не вызывается после «выбросить всё» из нокаутнутого существа → при перезагрузке предметы возвращаются. Файл: `InventoryManager.cs`.
-- [ ] **Двойные подписки в `PanelsUIController.OpenOtherInventory`** — `+=` на `UseSelectedSlot` / `OnUseItemFinished` без предварительного `-=` (в отличие от `OpenPlayerInventory`). При повторном открытии чужого инвентаря обработчики вызываются дважды. Файл: `PanelsUIController.cs`.
 - [ ] **`CreatureRiding._cameraManager` никогда не назначается** — в `Awake` `_rider == null`, поэтому `_cameraManager` остаётся null → обнуление `look` в Selfie не работает → существо продолжает поворачиваться мышью. Файл: `CreatureRiding.cs`.
 - [ ] **`RidingController` не имеет `OnApplicationPause` / `OnApplicationFocus`** — при сворачивании игры состояние езды не сбрасывается. Файл: `RidingController.cs`.
 - [ ] **`CreatureCommands.ExecuteRadialAction` без null-проверок** — обращается к `_creature.Riding` и `_creature.Interactable` без проверки; при вызове до инициализации возможен NRE. Файл: `CreatureCommands.cs`.

@@ -23,16 +23,14 @@ namespace Assets.Scripts.Player
 {
     public class PlayerInteraction : MonoBehaviour
     {
-        [Header("UI")]
-        public GameObject interactionUI;
-        public GameObject aim;
-        public TextMeshProUGUI interactionText;
+
+        [SerializeField] private GameObject _interactionUI;
+        [SerializeField] private TextMeshProUGUI _interactionText;
 
         [Header("References")]
         private PlayerInputHandler _input;
         private PlayerController _playerController;
-        [SerializeField] private PanelsUIController _panelsController;
-        [SerializeField] private Camera _playerCamera;
+        private PanelsUIController _panelsUIController;
 
         [Header("Raycast Settings")]
         [SerializeField] private LayerMask _interactableLayers;
@@ -115,10 +113,16 @@ namespace Assets.Scripts.Player
             _settings = _playerController.settings;
             _waterLayers = _settings.WaterLayers;
 
-            _pauseManager = FindAnyObjectByType<PauseManager>();
+            _pauseManager = PauseManager.Instance;
+            if (_pauseManager == null)
+                Debug.LogError($"[PlayerInteraction] PauseManager is NULL!", this);
 
-            if (interactionUI != null)
-                interactionUI.SetActive(false);
+            _panelsUIController = PanelsUIController.Instance;
+            if (_panelsUIController == null)
+                Debug.LogError($"[PlayerInteraction] PanelsUIController is NULL!", this);
+
+            if (_interactionUI != null)
+                _interactionUI.SetActive(false);
         }
 
         private void OnEnable()
@@ -149,12 +153,12 @@ namespace Assets.Scripts.Player
         {
 
             bool isPauseOpened = _pauseManager != null && _pauseManager.IsPauseOpened();
-            bool isPanelOpened = _panelsController != null && _panelsController.IsPanelOpened();
+            bool isPanelOpened = _panelsUIController != null && _panelsUIController.IsPanelOpened();
 
             if (isPanelOpened || isPauseOpened)
             {
-                if (interactionUI != null && interactionUI.activeSelf)
-                    interactionUI.SetActive(false);
+                if (_interactionUI != null && _interactionUI.activeSelf)
+                    _interactionUI.SetActive(false);
             }
 
             if (!isPanelOpened && !isPauseOpened)
@@ -174,9 +178,9 @@ namespace Assets.Scripts.Player
         {
             if (_playerController != GetComponent<PlayerController>()) return;
 
-            if (_panelsController == null || !_panelsController.IsRadialMenuOpened()) return;
+            if (_panelsUIController == null || !_panelsUIController.IsRadialMenuOpened()) return;
 
-            var target = _panelsController.RadialMenuCurrentTargetGO;
+            var target = _panelsUIController.RadialMenuCurrentTargetGO;
 
             if (target == null)
             {
@@ -193,7 +197,7 @@ namespace Assets.Scripts.Player
         {
             if (_playerController != GetComponent<PlayerController>()) return;
 
-            if (_panelsController == null || !_panelsController.IsInventoryOpened()) return;
+            if (_panelsUIController == null || !_panelsUIController.IsInventoryOpened()) return;
 
             var source = ChestUIManager.Instance?.CurrentSource;
             if (source == null) return;
@@ -214,7 +218,7 @@ namespace Assets.Scripts.Player
             if (_isInteractHeld)
             {
                 _interactionHoldTimer += Time.deltaTime;
-
+  
                 if (_interactionHoldTimer >= _holdThreshold && !_radialMenuOpenedThisHold)
                 {
                     OpenRadialMenuIfAvailable();
@@ -228,17 +232,18 @@ namespace Assets.Scripts.Player
 
         private void HandleMenuOpened(GameObject targetGO)
         {
-            if (_panelsController != null)
+            if (_panelsUIController != null)
             {
-                _panelsController.OpenRadialMenu(targetGO);
+                _panelsUIController.OpenRadialMenu(targetGO);
+                
             }
         }
 
         private void HandleMenuClosed()
         {
-            if (_panelsController != null)
+            if (_panelsUIController != null)
             {
-                _panelsController.CloseRadialMenu();
+                _panelsUIController.CloseRadialMenu();
             }
         }
 
@@ -257,8 +262,7 @@ namespace Assets.Scripts.Player
                 return;
 
             // В инвентаре мир не трогаем
-            // if (_panelsController != null && _panelsController.IsInventoryOpened())
-            if (_panelsController != null && _panelsController.IsPanelOpened())
+            if (_panelsUIController != null && _panelsUIController.IsPanelOpened())
                 return;
 
             if (_playerController != null && _playerController.IsMounted)
@@ -291,8 +295,7 @@ namespace Assets.Scripts.Player
             }
 
             // в инвентаре мир не трогаем
-            if (_panelsController != null && _panelsController.IsInventoryOpened())
-                // if (_panelsController != null && _panelsController.IsPanelOpened())
+            if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
                 return;
 
             // 1. Тащим труп — отпускаем (без цели)
@@ -363,9 +366,9 @@ namespace Assets.Scripts.Player
         private void HandleTargetInventory()
         {
 
-            if (_panelsController != null && _panelsController.IsInventoryOpened())
+            if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
             {
-                _panelsController.CloseAllPanels();
+                _panelsUIController.CloseAllPanels();
                 return;
             }
 
@@ -374,7 +377,7 @@ namespace Assets.Scripts.Player
             {
                 // ПРАВКА (Пункт 11b-7): окно открыто -> F закрывает БЕЗ поиска цели
                 // и БЕЗ анимации открытия. Раньше триггер OpenInventory играл и на закрытии.
-                // if (_panelsController != null && _panelsController.IsInventoryOpened())
+                // if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
                 // {
                 //     ChestUIManager.Instance?.Close();
                 //     return;
@@ -514,15 +517,15 @@ namespace Assets.Scripts.Player
             // ПРАВКА (Пункт 11b-7): одна точка закрытия. Раньше тут были
             // CloseAllPanels + ручные chest.Close()/corpse.CloseInventory(),
             // и для CreatureInteractable ветки не было вовсе -> CurrentSource залипал.
-            if (_panelsController != null && _panelsController.IsInventoryOpened())
+            if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
             {
                 ChestUIManager.Instance?.Close();
                 return;
             }
 
-            //удалить: if (target.HasInventory() && _panelsController != null && _panelsController.IsInventoryOpened())
+            //удалить: if (target.HasInventory() && _panelsUIController != null && _panelsUIController.IsInventoryOpened())
             //удалить: {
-            //удалить:     _panelsController.CloseAllPanels();
+            //удалить:     _panelsUIController.CloseAllPanels();
             //удалить:     if (target is ChestController chest) chest.Close();
             //удалить:     if (target is Corpse corpse) corpse.CloseInventory();
             //удалить:     return;
@@ -539,8 +542,8 @@ namespace Assets.Scripts.Player
 
             target.Interact(context);
 
-            //удалить: if (target.HasInventory() && _panelsController != null)
-            //удалить:     _panelsController.OpenOtherInventory();
+            //удалить: if (target.HasInventory() && _panelsUIController != null)
+            //удалить:     _panelsUIController.OpenOtherInventory();
             // OpenOtherInventory вызывает ChestUIManager.Open — дубль давал второй вызов.
 
         }
@@ -552,7 +555,8 @@ namespace Assets.Scripts.Player
 
         private void OpenRadialMenuIfAvailable()
         {
-            if (_panelsController != null && _panelsController.IsPanelOpened())
+ 
+            if (_panelsUIController != null && _panelsUIController.IsPanelOpened())
                 return;
 
             foreach (var target in _allTargets)
@@ -667,12 +671,12 @@ namespace Assets.Scripts.Player
 
             if (_currentlyDraggingCorpse != null || (_playerController != null && _playerController.IsMounted))
             {
-                if (interactionUI != null) interactionUI.SetActive(false);
+                if (_interactionUI != null) _interactionUI.SetActive(false);
                 return;
             }
 
             StringBuilder sb = new StringBuilder();
-            bool isMenuAlreadyOpen = _panelsController?.IsRadialMenuOpened() == true;
+            bool isMenuAlreadyOpen = _panelsUIController?.IsRadialMenuOpened() == true;
             foreach (var target in _allTargets)
             {
                 InteractType type = target.GetInteractType();
@@ -719,22 +723,22 @@ namespace Assets.Scripts.Player
                 }
             }
 
-            if (interactionUI != null)
+            if (_interactionUI != null)
             {
-                interactionText.text = sb.ToString();
-                
+                _interactionText.text = sb.ToString();
+
                 // ПРАВКА (Network-Ready): Явное управление активностью UI
                 bool hasContent = sb.Length > 0;
-                
+
                 // Если контент есть, а UI выключен — включаем принудительно
-                if (hasContent && !interactionUI.activeSelf)
+                if (hasContent && !_interactionUI.activeSelf)
                 {
-                    interactionUI.SetActive(true);
+                    _interactionUI.SetActive(true);
                 }
                 // Если контента нет, а UI включен — выключаем
-                else if (!hasContent && interactionUI.activeSelf)
+                else if (!hasContent && _interactionUI.activeSelf)
                 {
-                    interactionUI.SetActive(false);
+                    _interactionUI.SetActive(false);
                 }
             }
         }
@@ -1139,11 +1143,11 @@ namespace Assets.Scripts.Player
 
         public void TryClosePanels()
         {
-            if (_panelsController != null && _panelsController.IsPanelOpened())
+            if (_panelsUIController != null && _panelsUIController.IsPanelOpened())
             {
-                if (_panelsController.IsInventoryOpened() || _panelsController.IsRadialMenuOpened())
+                if (_panelsUIController.IsInventoryOpened() || _panelsUIController.IsRadialMenuOpened())
                 {
-                    _panelsController.CloseAllPanels();
+                    _panelsUIController.CloseAllPanels();
                 }
             }
         }

@@ -11,12 +11,17 @@
 | --- | --- | --- | --- |
 | **Глобальные (компоненты)** | `GameAssets`, `LoadingScreenManager`, `AudioManager`, `LanguageManager` | `[GameAssets]` — есть в обеих сценах | ✅ сам объект |
 | **Глобальные (дочерние GO)** | `InventoryEventsHub`, `GameController`, `GameTimeUpdater` | создаются `GameAssets.CreateChildManager<T>()` в `Awake` | ✅ через родителя |
+
 | **Сценовые (мир)** | `CorpseManager`, `LootBagManager`, `TamingManager`, `WorldManager` | `WorldManagers` (GameWorld), `AddComponent` из `WorldBootstrap` | ❌ |
+
 | **Сценовые (UI)** | `HUDManager`, `UIManager`, `PauseManager`, `DeathScreenManager`, `NotificationManager`, `TooltipManager`, `ContextMenuManager`, `CharacterPreviewManager` [off], `CombatAudioManager`, `ArrowPool`, `AimUI`, `EntityInfoPanelManager`, `DamageNumberPool`, `ChestUIManager` — на `GameManagers`; `PanelsUIController`, `RadialMenuController` — на `PanelsController` | GameWorld | ❌ |
-| **Per-player** | `PlayerController`, `PlayerProgress`, `PlayerSurvivalSystem`, `InventoryManager` | компоненты на `---Player---` / дочернем `InventoryManager` | ❌ |
+
+| **Per-player (UI)** | `InventoryView` | создаётся `InventoryManager` из префаба (внутри DDOL-игрока) | ✅ через `DontDestroyOnLoad(_view.gameObject)` 
 
 **Инварианты:**
-
+- **`InventoryView` — префаб, создаётся `InventoryManager` только для `LocalPlayer`.** Живёт в `DontDestroyOnLoad`, чтобы переживать загрузку сцены (`MainMenu` → `GameWorld`). При создании сравнение идёт по компонентам: `PlayerController == PlayerController.LocalPlayer` (сравнение `this == LocalPlayer` ошибочно — это разные типы компонентов).
+- **`CharacterPreviewManager` переехал внутрь префаба `InventoryView`.** Больше не висит на игроке. Использует отдельный URP Renderer с Alpha Processing для прозрачного фона при сохранении постобработки. `ItemUsageRouter` остался на игроке.
+- **`PanelsUIController` не управляет панелями напрямую.** Все вызовы показа/скрытия идут через `_inventoryManager.View` (`ShowPlayerInventory`, `ShowOtherInventory`, `HideAllPanels`). Прямых `[SerializeField]` на `InventoryPanel`, `TopButtons`, кнопки и т.д. больше нет.
 - `[GameAssets]` есть в обеих сценах; повторный экземпляр делает `Destroy(gameObject)` целиком (вместе с Loading/Audio/Language). `Instance` сбрасывается в `OnDestroy` только при `_isPrimary`.
 - `LoadingScreenManager` / `AudioManager` / `LanguageManager` — компоненты на объекте, кодом не создаются (иначе дубли). Дочерним менеджерам `DontDestroyOnLoad` не вызывается.
 - `GameAssets` — единая точка доступа к SO-базам, префабам и UI-ссылкам; пустые ссылки логируются в `ValidateReferences()`.
@@ -73,6 +78,10 @@
 **Файлы:** `InventorySystem/*.cs`, `Core/InventoryEventsHub.cs`, `Interactables/IInteractable.cs`, `UI/PanelsUIController.cs`
 
 **Роли:** `InventoryData` — чистая модель слотов; `ChestInventory` — MonoBehaviour-обёртка с сейвом на диск; `InventoryManager` — логика игрока (на игроке); `ChestUI` — визуал чужого инвентаря; `ChestUIManager` — состояние «что открыто» и единственная точка Open/Close; `PanelsUIController` — Canvas'ы, курсор, PanelMode, кнопки; `InventoryEventsHub` — глобальная шина событий для UI.
+- **`InventoryManager`** — логика игрока (на игроке). Создаёт `InventoryView` для `LocalPlayer`, хранит ссылку в `View`. Ленивые геттеры компонентов.
+- **`InventoryView`** — визуал всего инвентаря (префаб). Содержит левую колонку (слоты/крафт), центральную (статы), правую (превью или чужой инвентарь), верхние кнопки, энграммы и хотбар. Управляет кнопками и панелями.
+- **`ChestUI`** — визуал чужого инвентаря. Находится внутри `InventoryView`. `ChestUIManager` получает его через `_inventoryManager.View.ChestUI`.
+- **`ChestUIManager`** — состояние «что открыто» и единственная точка Open/Close. Прямой ссылки на `ChestUI` больше не хранит.
 
 ### Открытие/закрытие
 
@@ -98,6 +107,9 @@
 - `OpenPlayerInventory` / `OpenOtherInventory` не открываются, пока `InventoryManager == null` (иначе `StatUI` включится до `InitializeStatRows`). Подписки идемпотентны (`-=` перед `+=`).
 - `OtherInventoryDropButton.interactable = false`, если источник — `ChestController` (из сундука «выбросить всё» нельзя).
 - `_inventoryManager` и `_input` — ленивые свойства от `LocalPlayer`, не поля из `Start`.
+- **`CloseAllPanels` не вызывает `CloseEngramsPanel`.** В новой архитектуре `CloseEngramsPanel` — это `View.ShowInventoryPanel()`, который *включает* панель обратно. `HideAllPanels` (внутри `CloseInventoryPanel`) уже скрывает всё, включая `EngramsPanel` и `TopButtons`.
+- **`OpenPlayerInventory` / `OpenOtherInventory`** вызывают `View.ShowPlayerInventory()` / `View.ShowOtherInventory()`. Подписки на ввод (`OnInteractTriggered`, `OnInteractStopPressed`) идемпотентны (`-=` перед `+=`).
+- **Хотбар** управляется через `View.SetHotbarVisible(bool)`, а не напрямую через `_hotbarRoot`.
 
 ### Данные и модели
 
@@ -130,6 +142,7 @@
 - `InventoryUI.OnEnable` вызывает `RefreshUI` после подписки — иначе крафт на вкладке «Ремесло» не обновляет скрытый инвентарь.
 - `CraftingSlotUI` не подписывается на `InventoryData`, пересоздаётся `CraftingUI.RebuildUI`; `RefreshVisual` каждый раз берёт актуальные `mainInventoryData` / `hotbarInventoryData`.
 - Исключение из правила хаба: `ChestUI` подписан на `Data.OnInventoryChanged += RefreshUI` своего контейнера (в `OpenWith`, отписка в `Close`/`OnDestroy`).
+- **`InventoryView` сам подписан на `OnProgressChanged`** (`PlayerProgress`) для обновления текстов уровня/опыта. Внешние скрипты (например, `EngramUI`) обновляют текст очков энграмм через метод `SetEngramPoints(int)`, а не через прямое обращение к `TMP_Text`.
 
 ### Ловушки
 
@@ -636,6 +649,7 @@
 - `ElapsedSeconds(from, to)` = `Max(0, to - from)` — защита от сейва «из будущего».
 - Файл `game_time.save` в `persistentDataPath`, одно число (`double`, `InvariantCulture`, формат F3). Битое значение → warning и старт с 0.
 - **Все системы используют `savedAtTime` (метка `GameTime.Now`)**, а не реальное время создания: трупы, сумки, прирученные.
+- **UI-префабы (HUD, Inventory), создаваемые в `MainMenu`, обязаны быть в `DontDestroyOnLoad`.** Иначе при смене сцены (`NetworkSceneManager.LoadScene` или обычный `LoadScene`) они уничтожаются, потому что созданы в контексте старой сцены. `InventoryManager.CreateView` делает `DontDestroyOnLoad(_view.gameObject)`.
 
 ### GameTimeUpdater (дочерний объект `GameAssets`)
 

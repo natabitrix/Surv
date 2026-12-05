@@ -13,7 +13,7 @@ namespace Assets.Scripts.Crafting
     {
         public Transform slotParent;
         public GameObject slotPrefab;
-        public TMP_Text engramPointsText;
+        // public TMP_Text engramPointsText;
 
         private EngramData _engramData;
         private List<EngramSlotUI> _slotUIs = new List<EngramSlotUI>();
@@ -59,10 +59,6 @@ namespace Assets.Scripts.Crafting
                 data.OnEngramsChanged += RebuildUI;
                 RebuildUI();
             }
-            else
-            {
-                Debug.LogWarning("[EngramUI] OnEnable: Progress is null.");
-            }
         }
 
         void RebuildUI()
@@ -96,16 +92,16 @@ namespace Assets.Scripts.Crafting
                 RebuildUI();
             }
 
-            if (kind == InventoryChangeKind.Stats || kind == InventoryChangeKind.All)
-                OnEngramPointsChanged();
+            // if (kind == InventoryChangeKind.Stats || kind == InventoryChangeKind.All)
+            //     OnEngramPointsChanged();
         }
 
         // Вызывается, когда меняются очки энграмм
         public void OnEngramPointsChanged()
         {
             // ИЗМЕНЕНО (Шаг 3.3): обновляем текст, а не только Debug.Log (баг 17)
-            if (engramPointsText != null && _progress != null)
-                engramPointsText.text = _progress.EngramPoints.ToString();
+            if (_inventoryManager.View != null && _progress != null)
+                _inventoryManager.View?.SetEngramPoints(_progress.EngramPoints);
         }
 
         public void UnlockRecipe(Recipe recipe)

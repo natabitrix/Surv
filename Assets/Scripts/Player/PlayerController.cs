@@ -28,10 +28,6 @@ namespace Assets.Scripts.Player
         [Tooltip("Цель, заданная в виртуальной камере Cinemachine, которую будет отслеживать камера.")]
         public GameObject CinemachineCameraTarget; // Должен быть дочерним элементом тела, или его позиция управляется скриптом
 
-        [Header("UI")]
-        [Tooltip("Все канвасы UI сгруппированы в пустом gameobject UI и скрыты на сцене чтобы не мешать, указать этот UI тут")]
-        public GameObject UI;
-
         private PlayerEquipment _equipment;
         private PlayerBuildMode _buildMode;
         private ItemUsageSystem _itemUsageSystem;
@@ -42,7 +38,7 @@ namespace Assets.Scripts.Player
 
         private PlayerSurvivalSystem _survivalSystem;
         private PlayerProgress _progress;
-        [SerializeField] private PanelsUIController _panelsController;
+        private PanelsUIController _panelsUIController;
 
         [Header("Player Transforms")]
         public GameObject VisualCharacter;
@@ -57,82 +53,7 @@ namespace Assets.Scripts.Player
         public bool IsMounted { get; private set; } = false;
         public bool SprintInput => _input != null ? _input.sprint : false;
 
-        public bool IsAlive() => _survivalSystem.IsAlive();
-
-        /// <summary>
-        /// Пункт 1: PlayerId приходит из PlayerNetworkIdentity после сетевого спавна,
-        /// когда OwnerClientId уже известен. Заодно определяется, кто из игроков локальный.
-        /// </summary>
-        public void SetPlayerId(string playerId, bool isLocalOwner)
-        {
-            _playerId = playerId;
-
-            if (!AllPlayers.Contains(this))
-                AllPlayers.Add(this);
-
-            if (isLocalOwner)
-            {
-                LocalPlayer = this;
-                // локальный игрок должен читать ввод
-                if (_playerInput != null) _playerInput.enabled = true;
-                if (_input != null) _input.enabled = true;
-            }
-            else
-            {
-                // чужой игрок ввод не читает (см. Awake, Шаг 3.7b)
-                if (_playerInput != null) _playerInput.enabled = false;
-                if (_input != null) _input.enabled = false;
-
-                // Пункт: чужая камера не должна конкурировать за CinemachineBrain
-                // //удалить // if (LocalPlayer == this) LocalPlayer = AllPlayers.Find(p => p != this);
-                if (LocalPlayer == this) LocalPlayer = AllPlayers.Find(p => p != this);
-
-                // Отключаем управление камерой у не-владельца: иначе его vcam
-                // с приоритетом 100 перебивает vcam локального игрока.
-                if (_cameraManager != null) _cameraManager.enabled = false;
-
-                var vcams = GetComponentsInChildren<Unity.Cinemachine.CinemachineCamera>(true);
-                foreach (var vcam in vcams)
-                {
-                    // Исправление CS0122: m_Value — приватное поле PrioritySettings.
-                    // Публичный путь — свойство Value (оно же выставляет Enabled = true),
-                    // либо неявное преобразование int -> PrioritySettings.
-                    vcam.Priority = 0;
-                }
-            }
-
-            Debug.Log($"[PlayerController] {_playerId}: isLocalOwner={isLocalOwner}, LocalPlayer={(LocalPlayer != null ? LocalPlayer.PlayerId : "null")}");
-        }
-
-        public void SetMounted(bool mounted)
-        {
-            IsMounted = mounted;
-
-            // Отключаем CharacterController — чтобы физика не толкала игрока в седле
-            if (_controller != null)
-                _controller.enabled = !mounted;
-
-            // Управляем анимацией
-            if (_animator != null)
-            {
-                _animator.SetBool(_animIDIsRiding, mounted);
-            }
-
-            // === НОВОЕ: Синхронизация углов камеры при оседлании ===
-            if (mounted)
-            {
-                var mount = _ridingController?.CurrentMount;
-                if (mount != null)
-                {
-                    // Берем текущий угол существа и задаем его как базовый для камеры
-                    _cinemachineTargetYaw = mount.transform.eulerAngles.y;
-                    _cinemachineTargetPitch = 0f; // Сбрасываем взгляд в горизонт (или можно оставить текущий)
-                }
-            }
-        }
-
-        [Header("Visual Effects")]
-        public UnderwaterEffects VisualEffects;
+        private UnderwaterEffects _visualEffects;
 
         private float _cinemachineTargetYaw; // Поворот тела/камеры по Y (влево/вправо)
         private float _cinemachineTargetPitch; // Поворот камеры по X (вверх/вниз) относительно тела
@@ -143,26 +64,6 @@ namespace Assets.Scripts.Player
         private float _verticalVelocity;
         private float _jumpTimeoutDelta;
         private float _fallTimeoutDelta;
-
-        private int _animIDSpeed;
-        private int _animIDGrounded;
-        private int _animIDJump;
-        private int _animIDFreeFall;
-        private int _animIDIsMoving;
-        private int _animIDIsTurning;
-        private int _animIDTurnSpeed;
-        private int _animIDInputX;
-        private int _animIDInputY;
-        private int _animIDSwimming;
-        private int _animIDOnLadder;
-        private int _animIDCrouch;
-        private int _animIDCrawl;
-        private int _animIDPickup;
-        private int _animIDAttackFist;
-        private int _animIDAttackAxe;
-        private int _animIDAttackSword;
-        private int _animIDAttackBow;
-        private int _animIDIsRiding;
 
         private PlayerInput _playerInput;
         [SerializeField] private Animator _animator; // назначен в инспекторе
@@ -194,17 +95,17 @@ namespace Assets.Scripts.Player
         private bool _isCrawling = false;
         private bool _isFreeFall = false;
 
+        private Vector3 _frozenCameraTargetPos;
+        private Quaternion _frozenCameraTargetRot;
+        private bool _cameraTargetFrozen;
+
         private bool IsCurrentDeviceMouse
         {
             get { return _playerInput.currentControlScheme == "KeyboardMouse"; }
         }
 
-        // 1. Добавляем статическое свойство для доступа из любой точки кода
-        // public static PlayerController Instance { get; private set; }
         public static PlayerController LocalPlayer { get; private set; }
         public static readonly List<PlayerController> AllPlayers = new();
-
-
 
         [SerializeField] private string _playerId = "player_001";
         public string PlayerId => _playerId;
@@ -289,6 +190,14 @@ namespace Assets.Scripts.Player
                 if (_playerInput != null) _playerInput.enabled = false;
                 if (_input != null) _input.enabled = false;
             }
+
+            // _panelsUIController = GameAssets.Instance.PanelsUIController;
+            // _visualEffects = GameAssets.Instance.VisualEffects;
+
+            if (PanelsUIController.Instance != null)
+                _panelsUIController = PanelsUIController.Instance;
+            else 
+                Debug.LogError($"[PlayerController] PanelsUIController.Instance is NULL!", this);
         }
 
         private void Start()
@@ -319,7 +228,6 @@ namespace Assets.Scripts.Player
             _defaultHeight = _controller.height;
 
             if (Head != null) _initialHeadLocalEulerAngles = Head.localEulerAngles;
-            if (UI != null) UI.SetActive(true);
 
             // ✅ Регистрируемся здесь — PlayerProgress.Awake уже гарантированно отработал:
             if (_progress != null)
@@ -364,7 +272,7 @@ namespace Assets.Scripts.Player
 
             if (isNowUnderwater != _wasCameraUnderwater)
             {
-                VisualEffects?.SetUnderwater(isNowUnderwater);
+                _visualEffects?.SetUnderwater(isNowUnderwater);
                 _wasCameraUnderwater = isNowUnderwater;
 
             }
@@ -430,6 +338,80 @@ namespace Assets.Scripts.Player
                 _input.OnFireTriggered -= Attack;
         }
 
+        public bool IsAlive() => _survivalSystem.IsAlive();
+
+        /// <summary>
+        /// Пункт 1: PlayerId приходит из PlayerNetworkIdentity после сетевого спавна,
+        /// когда OwnerClientId уже известен. Заодно определяется, кто из игроков локальный.
+        /// </summary>
+        public void SetPlayerId(string playerId, bool isLocalOwner)
+        {
+            _playerId = playerId;
+
+            if (!AllPlayers.Contains(this))
+                AllPlayers.Add(this);
+
+            if (isLocalOwner)
+            {
+                LocalPlayer = this;
+                // локальный игрок должен читать ввод
+                if (_playerInput != null) _playerInput.enabled = true;
+                if (_input != null) _input.enabled = true;
+            }
+            else
+            {
+                // чужой игрок ввод не читает (см. Awake, Шаг 3.7b)
+                if (_playerInput != null) _playerInput.enabled = false;
+                if (_input != null) _input.enabled = false;
+
+                // Пункт: чужая камера не должна конкурировать за CinemachineBrain
+                // //удалить // if (LocalPlayer == this) LocalPlayer = AllPlayers.Find(p => p != this);
+                if (LocalPlayer == this) LocalPlayer = AllPlayers.Find(p => p != this);
+
+                // Отключаем управление камерой у не-владельца: иначе его vcam
+                // с приоритетом 100 перебивает vcam локального игрока.
+                if (_cameraManager != null) _cameraManager.enabled = false;
+
+                var vcams = GetComponentsInChildren<Unity.Cinemachine.CinemachineCamera>(true);
+                foreach (var vcam in vcams)
+                {
+                    // Исправление CS0122: m_Value — приватное поле PrioritySettings.
+                    // Публичный путь — свойство Value (оно же выставляет Enabled = true),
+                    // либо неявное преобразование int -> PrioritySettings.
+                    vcam.Priority = 0;
+                }
+            }
+
+            // Debug.Log($"[PlayerController] {_playerId}: isLocalOwner={isLocalOwner}, LocalPlayer={(LocalPlayer != null ? LocalPlayer.PlayerId : "null")}");
+        }
+
+        public void SetMounted(bool mounted)
+        {
+            IsMounted = mounted;
+
+            // Отключаем CharacterController — чтобы физика не толкала игрока в седле
+            if (_controller != null)
+                _controller.enabled = !mounted;
+
+            // Управляем анимацией
+            if (_animator != null)
+            {
+                _animator.SetBool(_animIDIsRiding, mounted);
+            }
+
+            // === НОВОЕ: Синхронизация углов камеры при оседлании ===
+            if (mounted)
+            {
+                var mount = _ridingController?.CurrentMount;
+                if (mount != null)
+                {
+                    // Берем текущий угол существа и задаем его как базовый для камеры
+                    _cinemachineTargetYaw = mount.transform.eulerAngles.y;
+                    _cinemachineTargetPitch = 0f; // Сбрасываем взгляд в горизонт (или можно оставить текущий)
+                }
+            }
+        }
+
         /// <summary>
         /// Возвращает текущую горизонтальную скорость игрока.
         /// CharacterController.velocity включает вертикальную скорость, поэтому берем только XZ.
@@ -449,7 +431,6 @@ namespace Assets.Scripts.Player
 
         // Также можно добавить свойство для полной скорости, если нужно:
         public float CurrentSpeed => _controller != null ? _controller.velocity.magnitude : 0f;
-
 
         public float GetAttackDamage()
         {
@@ -481,7 +462,7 @@ namespace Assets.Scripts.Player
         {
             if (this != LocalPlayer) return;
 
-            bool IsPanelOpened = _panelsController != null && _panelsController.IsPanelOpened();
+            bool IsPanelOpened = _panelsUIController != null && _panelsUIController.IsPanelOpened();
 
             if (!LockCamera && !IsPanelOpened)
             {
@@ -534,10 +515,6 @@ namespace Assets.Scripts.Player
                 // _input.ResetAttack();
             }
         }
-
-        private Vector3 _frozenCameraTargetPos;
-        private Quaternion _frozenCameraTargetRot;
-        private bool _cameraTargetFrozen;
 
         private void LateUpdate()
         {
@@ -1211,14 +1188,6 @@ namespace Assets.Scripts.Player
             }
         }
 
-        // private void OnDestroy()
-        // {
-        //     // Debug.LogWarning($"[PlayerController] Уничтожается игрок {_playerId}. Стек вызовов:\n{System.Environment.StackTrace}");
-        //     AllPlayers.Remove(this);
-        //     if (LocalPlayer == this) LocalPlayer = null;
-        //     _progress.UnregisterPlayerController();
-        // }
-
         private void OnDestroy()
         {
             // Debug.LogWarning($"[PlayerController] Уничтожается игрок {_playerId}. Стек вызовов:\n{System.Environment.StackTrace}");
@@ -1235,6 +1204,26 @@ namespace Assets.Scripts.Player
 
             _progress.UnregisterPlayerController();
         }
+
+        private int _animIDSpeed;
+        private int _animIDGrounded;
+        private int _animIDJump;
+        private int _animIDFreeFall;
+        private int _animIDIsMoving;
+        private int _animIDIsTurning;
+        private int _animIDTurnSpeed;
+        private int _animIDInputX;
+        private int _animIDInputY;
+        private int _animIDSwimming;
+        private int _animIDOnLadder;
+        private int _animIDCrouch;
+        private int _animIDCrawl;
+        private int _animIDPickup;
+        private int _animIDAttackFist;
+        private int _animIDAttackAxe;
+        private int _animIDAttackSword;
+        private int _animIDAttackBow;
+        private int _animIDIsRiding;
 
         private void AssignAnimationIDs()
         {

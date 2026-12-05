@@ -16,12 +16,10 @@ namespace Assets.Scripts.Player
         public Transform toolAttachPoint;
         public Transform toolAttachPointLeft;
         public Transform corpseDragAnchor;
-        [SerializeField] private PanelsUIController _panelsController;
+        private PanelsUIController _panelsUIController;
 
         private GameObject _currentModel;
         private Item _currentItem;
-
-        // События для подписки извне (например, InventoryManager RefreshUI)
 
         public event System.Action OnEquipped;
         public event System.Action OnUnequipped;
@@ -29,8 +27,6 @@ namespace Assets.Scripts.Player
         public bool IsEquipped => _currentItem != null;
         public int EquippedSlotIndex { get; private set; } = -1;
 
-        // [Header("Ranged")]
-        // [SerializeField] private PlayerRangedCombat _rangedCombat;
         private PlayerRangedCombat _rangedCombat;
 
         private void Awake()
@@ -38,10 +34,17 @@ namespace Assets.Scripts.Player
             _rangedCombat = GetComponent<PlayerRangedCombat>();
             if (_rangedCombat == null)
                 Debug.LogError($"PlayerRangedCombat is missing on {gameObject.name}!", this);
-            // if (Instance == null)
-            //     Instance = this;
-            // else
-            //     Destroy(gameObject);
+
+            if (GameAssets.Instance == null)
+            {
+                Debug.LogWarning($"[PlayerEquipment] GameAssets is null in Awake for {gameObject.name}. Skipping initialization.", this);
+                return;
+            }
+            // _panelsUIController = GameAssets.Instance.PanelsUIController;
+            _panelsUIController = PanelsUIController.Instance;
+            if (_panelsUIController == null)
+                Debug.LogError($"[PlayerEquipment] PanelsUIController is NULL!", this);
+
         }
 
         public void Equip(Item item, int slotIndex)
@@ -87,7 +90,7 @@ namespace Assets.Scripts.Player
             // Убираем старое
             if (_currentModel != null)
             {
-                bool isInventoryOpened = _panelsController?.IsInventoryOpened() == true;
+                bool isInventoryOpened = _panelsUIController?.IsInventoryOpened() == true;
                 if (isInventoryOpened)
                 {
                     DestroyImmediate(_currentModel); // чтобы удалялся и из превью в инвентаре

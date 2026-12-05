@@ -164,6 +164,8 @@ namespace Assets.Scripts.InventorySystem
                     else
                         summary[item] = actuallyMoved;
 
+                    InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
+
                 }
             }
 

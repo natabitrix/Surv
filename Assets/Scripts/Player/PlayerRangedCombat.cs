@@ -19,12 +19,8 @@ namespace Assets.Scripts.Player
         // [SerializeField] private PlayerEquipment _equipment;
         private PlayerEquipment _equipment;
         private PlayerProgress _progress;
-
-        [Tooltip("Точка спавна стрелы (на модели лука). Заполняется из PlayerEquipment при экипировке.")]
-        [SerializeField] private Transform _arrowSpawnPoint;
-
-        [Tooltip("Fallback: если точки спавна нет — используем эту камеру.")]
-        [SerializeField] private Camera _playerCamera;
+        private Transform _arrowSpawnPoint;
+        private Camera _playerCamera;
 
         [Tooltip("Дистанция, на которую мысленно 'проецируется' точка прицеливания вдоль взгляда камеры. " +
                  "Нужна только для вычисления направления — сама стрела летит с реальной скоростью и гравитацией.")]
@@ -39,6 +35,8 @@ namespace Assets.Scripts.Player
             _progress = GetComponent<PlayerProgress>();
             if (_progress == null)
                 Debug.LogError($"PlayerProgress is missing on {gameObject.name}!", this);
+
+            _playerCamera = GameAssets.Instance.PlayerCamera; 
         }
 
         public void SetArrowSpawnPoint(Transform point)

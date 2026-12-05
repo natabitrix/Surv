@@ -39,6 +39,17 @@ namespace Assets.Scripts.Core
 
         private bool _isBootstrapped = false;
 
+        // ===== PRE-TASK 0: SAFE SPAWN =====
+        [Header("Safe Spawn Settings")]
+        [Tooltip("Максимальное время ожидания появления опоры под игроком (сек)")]
+        [SerializeField] private float _groundCheckTimeout = 3f;
+
+        [Tooltip("Высота, с которой пускается луч вниз для поиска опоры (метры)")]
+        [SerializeField] private float _groundCheckRayHeight = 50f;
+
+        [Tooltip("Fallback-высота спавна, если опора не найдена за таймаут")]
+        [SerializeField] private float _safeSpawnFallbackY = 15f;
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -55,7 +66,6 @@ namespace Assets.Scripts.Core
         {
             if (_isBootstrapped) return;
             _isBootstrapped = true;
-
             StartCoroutine(BootstrapRoutine());
         }
 
@@ -65,7 +75,6 @@ namespace Assets.Scripts.Core
 
             // 1. Ждём GameAssets (DontDestroyOnLoad-объект, который мог быть создан
             //    как до, так и после Awake WorldBootstrap).
-
             float waitTimer = 0f;
             while (GameAssets.Instance == null)
             {
@@ -78,7 +87,6 @@ namespace Assets.Scripts.Core
                 }
                 yield return null;
             }
-
             // Debug.Log("[WorldBootstrap] GameAssets OK.");
 
             // 2. Создаём сценовые менеджеры — теперь GameAssets гарантированно есть.
@@ -91,6 +99,14 @@ namespace Assets.Scripts.Core
             var playerController = PlayerController.LocalPlayer;
             yield return null; // дать PlayerController.Start() выполниться
 
+            // ===== PRE-TASK 0: Ожидание опоры под игроком =====
+            // Корректируем позицию ДО загрузки мира, чтобы игрок не проваливался
+            // при спавне на сохранённой позиции или дефолтной точке.
+            if (playerController != null)
+            {
+                yield return WaitForGround(playerController);
+            }
+
             // 4. Регистрируем задачи.
             var lsm = LoadingScreenManager.Instance;
             if (lsm == null)
@@ -101,8 +117,7 @@ namespace Assets.Scripts.Core
 
             Vector3 defaultPlayerSpawnPoint = new(140f, 10f, 1f);
             var playerPos = playerController != null ? playerController.transform.position : defaultPlayerSpawnPoint;
-
-            Debug.Log($"[WorldBootstrap] Player Position: {playerPos.x}, {playerPos.y}, {playerPos.z}");
+            // Debug.Log($"[WorldBootstrap] Player Position: {playerPos.x}, {playerPos.y}, {playerPos.z}");
 
             lsm.RegisterTask("Загрузка трупов...", CorpseManager.LoadAllCorpsesAsync());
             lsm.RegisterTask("Загрузка сумок...", LootBagManager.LoadAllLootBagsAsync());
@@ -111,6 +126,58 @@ namespace Assets.Scripts.Core
 
             yield return null;
             lsm.StartLoading();
+        }
+
+        /// <summary>
+        /// PRE-TASK 0: Ждёт появления опоры (Ground или Buildings) под точкой спавна игрока.
+        /// Пускает луч вниз каждые 0.05 сек. При успехе ставит игрока на найденную поверхность.
+        /// При таймауте — ставит на fallback-высоту.
+        /// </summary>
+        private IEnumerator WaitForGround(PlayerController player)
+        {
+            // Слои Ground и Buildings — на них могут стоять игрок (земля) или структуры (пол/крыша)
+            int groundAndBuildingsMask = LayerMask.GetMask("Ground", "Buildings");
+
+            Vector3 spawnPos = player.transform.position;
+            Vector3 rayOrigin = new Vector3(spawnPos.x, spawnPos.y + _groundCheckRayHeight, spawnPos.z);
+            float maxRayDistance = _groundCheckRayHeight + 10f;
+
+            float elapsed = 0f;
+            float checkInterval = 0.05f;
+            bool found = false;
+
+            while (elapsed < _groundCheckTimeout)
+            {
+                if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, maxRayDistance, groundAndBuildingsMask))
+                {
+                    // Ставим игрока на найденную поверхность + половина высоты CharacterController
+                    float halfHeight = player.CharacterController != null
+                        ? player.CharacterController.height * 0.5f
+                        : 1f;
+
+                    Vector3 safePos = new Vector3(spawnPos.x, hit.point.y + halfHeight, spawnPos.z);
+                    player.transform.position = safePos;
+
+                    // Debug.Log($"[WorldBootstrap] SafeSpawn: опора найдена на Y={hit.point.y:F2}, " +
+                    //           $"игрок поставлен на Y={safePos.y:F2} (слой: {LayerMask.LayerToName(hit.collider.gameObject.layer)})");
+
+                    found = true;
+                    break;
+                }
+
+                elapsed += checkInterval;
+                yield return new WaitForSecondsRealtime(checkInterval);
+            }
+
+            if (!found)
+            {
+                // Fallback: ставим на безопасную высоту
+                Vector3 fallbackPos = new Vector3(spawnPos.x, _safeSpawnFallbackY, spawnPos.z);
+                player.transform.position = fallbackPos;
+
+                // Debug.LogWarning($"[WorldBootstrap] SafeSpawn: опора не найдена за {_groundCheckTimeout} сек. " +
+                //                  $"Игрок поставлен на fallback Y={_safeSpawnFallbackY}");
+            }
         }
 
         private void CreateWorldManagers()

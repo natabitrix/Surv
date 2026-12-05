@@ -246,19 +246,6 @@ namespace Assets.Scripts.UI.RadialMenuUI
 
             switch (entry.type)
             {
-                // case RadialMenuEntryType.Submenu:
-                //     if (_stack.Count >= MAX_DEPTH)
-                //     {
-                //         Debug.LogWarning($"[RadialMenuController] Достигнут максимум вложенности ({MAX_DEPTH}). Submenu '{entry.label}' не открыт.");
-                //         break;
-                //     }
-                //     if (entry.children != null && entry.children.Length > 0)
-                //     {
-                //         _stack.Add(entry.children);
-                //         Rebuild();
-                //     }
-                //     break;
-
                 case RadialMenuEntryType.Submenu:
                     if (_stack.Count >= MAX_DEPTH)
                     {
@@ -309,9 +296,7 @@ namespace Assets.Scripts.UI.RadialMenuUI
                             return;
                         }
 
-
                         PanelsUIController.Instance?.CloseRadialMenu();
-
 
                     }
                     break;

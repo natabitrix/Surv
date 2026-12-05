@@ -12,37 +12,26 @@ namespace Assets.Scripts.InventorySystem
     /// Единая точка входа для открытия/закрытия инвентарей (сундуки, трупы, существа).
     /// Владеет состоянием "какой инвентарь сейчас открыт".
     /// Устраняет рассинхрон _currentChest / _isOpen между ChestUI, Corpse, BaseLivingEntity.
-    /// Живёт на 🕹️GameManagers (сценовый, один на клиента).
+    /// Живёт на сцене (один на клиента).
+    /// ChestUI теперь внутри префаба InventoryView, поэтому менеджер получает его
+    /// через LocalPlayer.InventoryManager.View.ChestUI, а не хранит прямую ссылку.
     /// </summary>
     public class ChestUIManager : MonoBehaviour
     {
         public static ChestUIManager Instance { get; private set; }
 
-        [Header("UI")]
-        [Tooltip("Ссылка на ChestUI. Если не назначена — ищется автоматически.")]
-        [SerializeField] private ChestUI _chestUI;
-
         /// <summary>
         /// Текущий открытый источник инвентаря. null — ничего не открыто.
-        /// </summary>
-        // public IInventorySource CurrentSource { get; private set; }
-
-        // public bool IsOpened => CurrentSource != null;
-
-        /// <summary>
-        /// Текущий открытый источник инвентаря. null — ничего не открыто.
-        /// ИНВАРИАНТ (Пункт 11): это состояние ЛОКАЛЬНОГО игрока ("что открыто у меня").
+        /// ИНВАРИАНТ: это состояние ЛОКАЛЬНОГО игрока ("что открыто у меня").
         /// Один экземпляр менеджера на процесс = один клиент, поэтому реестр по игрокам не нужен.
         /// </summary>
         public IInventorySource CurrentSource { get; private set; }
 
         /// <summary>
-        /// ПРАВКА (Пункт 11a): учитываем Unity-уничтоженный источник.
-        /// Было: CurrentSource != null — после Destroy сундука флаг залипал в true,
-        /// т.к. интерфейс сравнивается через object.== (reference), а не UnityEngine.Object.==.
+        /// Учитываем Unity-уничтоженный источник: после Destroy сундука
+        /// интерфейс сравнивается через object.==, поэтому проверяем через UnityEngine.Object.
         /// </summary>
-        public bool IsOpened => IsSourceAlive(CurrentSource); //удалить: CurrentSource != null;
-
+        public bool IsOpened => IsSourceAlive(CurrentSource);
 
         private void Awake()
         {
@@ -52,16 +41,19 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
             Instance = this;
-            // DontDestroyOnLoad(gameObject);
         }
 
-        private void Start()
+        /// <summary>
+        /// Возвращает ChestUI локального игрока через InventoryView.
+        /// null — если LocalPlayer нет, InventoryManager не найден или view ещё не создан.
+        /// </summary>
+        private static ChestUI GetChestUI()
         {
-            if (_chestUI == null)
-                _chestUI = FindAnyObjectByType<ChestUI>();
+            var localPlayer = PlayerController.LocalPlayer;
+            if (localPlayer == null) return null;
 
-            // if (_chestUI == null)
-            //     Debug.LogError("[ChestUIManager] ChestUI не найден в сцене!");
+            var inventoryManager = localPlayer.GetComponent<InventoryManager>();
+            return inventoryManager?.View?.ChestUI;
         }
 
         /// <summary>
@@ -70,33 +62,26 @@ namespace Assets.Scripts.InventorySystem
         /// </summary>
         public void Open(IInventorySource source)
         {
-            // ДОБАВЛЕНО (Пункт 11a): только локальный игрок управляет своим окном
             if (!CanLocalPlayerOperate()) return;
 
-            if (!IsSourceAlive(source) || !source.HasInventory()) //удалить: if (source == null || !source.HasInventory())
+            if (!IsSourceAlive(source) || !source.HasInventory())
             {
                 Debug.LogWarning("[ChestUIManager] Попытка открыть источник без инвентаря.");
                 return;
             }
 
-            if (_chestUI == null)
+            var chestUI = GetChestUI();
+            if (chestUI == null)
             {
-                Debug.LogError("[ChestUIManager] ChestUI == null! Невозможно открыть.");
+                Debug.LogError("[ChestUIManager] ChestUI == null! InventoryView ещё не создан или не назначен.");
                 return;
             }
 
-            //удалить: if (CurrentSource == source)
-            //удалить: {
-            //удалить:     Debug.Log("[ChestUIManager.Open] Если уже открыт этот же — закрываем (toggle)");
-            //удалить:     // Close();
-            //удалить:     return;
-            //удалить: }
-            // Мёртвый блок убран: лог обещал toggle, а по факту был просто return.
             // Повторное открытие того же источника — no-op, toggle живёт в Toggle().
             if (IsSameSource(CurrentSource, source)) return;
 
             // Закрываем предыдущий, если есть
-            if (IsSourceAlive(CurrentSource)) //удалить: if (CurrentSource != null)
+            if (IsSourceAlive(CurrentSource))
             {
                 CloseInternal();
             }
@@ -106,28 +91,14 @@ namespace Assets.Scripts.InventorySystem
             }
 
             // Открываем новый
-            _chestUI.OpenWith(source.GetInventory(), source);
+            chestUI.OpenWith(source.GetInventory(), source);
             CurrentSource = source;
             source.OnInventoryOpened();
-
-            // // ПРАВКА (Пункт 11b-7): панель открываем ДО установки CurrentSource.
-            // // OpenOtherInventory может вызвать CloseAllPanels → Close() обратно;
-            // // раньше это происходило ПОСЛЕ установки CurrentSource и закрывало
-            // // только что открытый инвентарь (отсюда "через одно открытие").
-            // if (PanelsUIController.Instance != null)
-            // {
-            //     PanelsUIController.Instance.OpenOtherInventory();
-            // }
-
-            // _chestUI.OpenWith(source.GetInventory(), source);
-            // CurrentSource = source;
-            // source.OnInventoryOpened();
 
             if (PanelsUIController.Instance != null)
             {
                 PanelsUIController.Instance.OpenOtherInventory();
             }
-
         }
 
         /// <summary>
@@ -136,7 +107,6 @@ namespace Assets.Scripts.InventorySystem
         /// </summary>
         public void Close()
         {
-            // ДОБАВЛЕНО (Пункт 11a): только локальный игрок
             if (!CanLocalPlayerOperate()) return;
 
             if (CurrentSource == null) return;
@@ -148,7 +118,6 @@ namespace Assets.Scripts.InventorySystem
         /// </summary>
         public void Toggle(IInventorySource source)
         {
-            // ПРАВКА (Пункт 11a): ReferenceEquals вместо == (интерфейс → object.==)
             if (IsSameSource(CurrentSource, source) && IsSourceAlive(source))
                 Close();
             else
@@ -158,7 +127,6 @@ namespace Assets.Scripts.InventorySystem
         /// <summary>
         /// Принудительно закрыть, даже если CurrentSource рассинхронизирован.
         /// Используется в OnDestroy источников.
-        /// ПРАВКА (Пункт 11a): переименовано по смыслу — см. CloseForDestroyedSource.
         /// Оставлено как обёртка для совместимости со старыми вызовами.
         /// </summary>
         public void ForceCloseIfSource(IInventorySource source)
@@ -167,8 +135,8 @@ namespace Assets.Scripts.InventorySystem
         }
 
         /// <summary>
-        /// ДОБАВЛЕНО (Пункт 11a): источник исчез из мира (OnDestroy/Die/ForceDespawn).
-        /// Закрываем окно у ВСЕХ, у кого он открыт — в одном процессе это LocalPlayer.
+        /// Источник исчез из мира (OnDestroy/Die/ForceDespawn).
+        /// Закрываем окно у локального игрока.
         /// ОТЛИЧИЕ от Close(): здесь НЕ проверяем CanLocalPlayerOperate(),
         /// т.к. объект мира умирает независимо от того, кто им владеет,
         /// и окно обязано закрыться, даже если LocalPlayer временно null (смерть/респавн).
@@ -181,25 +149,22 @@ namespace Assets.Scripts.InventorySystem
             CloseInternal();
         }
 
-
         private void CloseInternal()
         {
-            // ДОБАВЛЕНО (Пункт 11a): сбрасываем состояние ДО вызовов наружу.
+            // Сбрасываем состояние ДО вызовов наружу.
             // PanelsUIController.CloseAllPanels() зовёт ChestUIManager.Close() обратно —
-            // раньше рекурсию гасил только CurrentSource != null в самом конце.
+            // рекурсию гасит CurrentSource == null.
             var source = CurrentSource;
             CurrentSource = null;
 
             // 1. Сообщаем источнику, что он закрыт (сбрасываем его _isOpen)
-            if (IsSourceAlive(source)) //удалить: source?.OnInventoryClosed();
+            if (IsSourceAlive(source))
                 source.OnInventoryClosed();
 
-            // 2. Закрываем UI
-            _chestUI?.Close();
+            // 2. Закрываем UI (ChestUI внутри InventoryView локального игрока)
+            GetChestUI()?.Close();
 
-            //удалить: CurrentSource = null;   // перенесено наверх
-
-            // 4. Закрываем панели (Canvas, курсор, PanelMode)
+            // 3. Закрываем панели (Canvas, курсор, PanelMode)
             if (PanelsUIController.Instance != null)
             {
                 PanelsUIController.Instance.CloseAllPanels();
@@ -207,7 +172,7 @@ namespace Assets.Scripts.InventorySystem
         }
 
         /// <summary>
-        /// ДОБАВЛЕНО (Пункт 11a): жив ли источник с точки зрения Unity.
+        /// Жив ли источник с точки зрения Unity.
         /// IInventorySource — интерфейс, поэтому == разрешается в object.== (reference equality)
         /// и НЕ ловит уничтоженные MonoBehaviour. Приводим к UnityEngine.Object явно.
         /// </summary>
@@ -215,11 +180,11 @@ namespace Assets.Scripts.InventorySystem
         {
             if (source == null) return false;
             var asUnityObject = source as Object;
-            return asUnityObject != null; // перегруженный == : destroyed → false
+            return asUnityObject != null;
         }
 
         /// <summary>
-        /// ДОБАВЛЕНО (Пункт 11a): сравнение двух источников по ссылке (без Unity-null магии).
+        /// Сравнение двух источников по ссылке (без Unity-null магии).
         /// ReferenceEquals корректен: saveKey у сумок может совпадать ("LootBox"),
         /// сравнивать по ключу нельзя.
         /// </summary>
@@ -227,7 +192,7 @@ namespace Assets.Scripts.InventorySystem
             => ReferenceEquals(a, b);
 
         /// <summary>
-        /// ДОБАВЛЕНО (Пункт 11a): открывать/закрывать своё окно может только локальный игрок.
+        /// Открывать/закрывать своё окно может только локальный игрок.
         /// В синглплеере LocalPlayer один, но публичные Open()/Close() у источников
         /// может дёрнуть любой код (в т.ч. от лица болванчика) — тогда перезапишется моё окно.
         /// </summary>
@@ -242,6 +207,5 @@ namespace Assets.Scripts.InventorySystem
         {
             if (Instance == this) Instance = null;
         }
-
     }
 }

@@ -33,8 +33,6 @@ namespace Assets.Scripts.Player
 
     public class PlayerProgress : MonoBehaviour
     {
-        // public static PlayerProgress Instance { get; private set; }
-
         [SerializeField] private int _level = 1;
         [SerializeField] private float _experience = 0;
         [SerializeField] private int _engramPoints = 0;
@@ -81,8 +79,8 @@ namespace Assets.Scripts.Player
         public PlayerController playerController => _playerController;
         public InventoryManager inventoryManager => _inventoryManager;
 
-        public System.Action OnProgressChanged; // Событие обновления
-        public System.Action OnPlayerLoaded; // Событие после полной загрузки
+        public Action OnProgressChanged; // Событие обновления
+        public Action OnPlayerLoaded; // Событие после полной загрузки
 
         private PlayerSaveData _loadedSaveData;
         private bool _isNewPlayer = false;
@@ -440,7 +438,7 @@ namespace Assets.Scripts.Player
         {
             if (NotificationManager.Instance == null)
             {
-                Debug.LogWarning("[PlayerProgress] NotificationManager не найден. Уведомление пропущено.");
+                // Debug.LogWarning("[PlayerProgress] NotificationManager не найден. Уведомление пропущено.");
                 return;
             }
 

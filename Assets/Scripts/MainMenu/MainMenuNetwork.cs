@@ -4,41 +4,52 @@ using UnityEngine.SceneManagement;
 
 namespace Assets.Scripts.MainMenu
 {
+    /// <summary>
+    /// Сетевой слой главного меню. Отвечает только за запуск хоста/клиента
+    /// и загрузку игровой сцены через NetworkSceneManager.
+    /// Не знает про UI и кнопки.
+    /// </summary>
     public class MainMenuNetwork : MonoBehaviour
     {
-        // Имя сцены, куда мы перейдем после нажатия кнопки
+        [Header("Настройки сети")]
+        [Tooltip("Имя сцены, куда мы перейдем после нажатия кнопки.")]
         public string gameSceneName = "GameWorld";
 
-        public void StartHost()
+        private bool _isStarting = false;
+
+        /// <summary>Запуск хоста. Защищено от двойного вызова.</summary>
+        public bool StartHost()
         {
+            if (_isStarting) return false;
+            _isStarting = true;
+
             Debug.Log("Запускаем Хост...");
 
-            // Пункт 1: если StartHost не удался — сцену не грузим, иначе
-            // окажемся в GameWorld без сети и без игрока.
             if (!NetworkManager.Singleton.StartHost())
             {
                 Debug.LogError("[MainMenuNetwork] StartHost() вернул false — хост не запущен.");
-                return;
+                _isStarting = false;
+                return false;
             }
 
-            // Пункт 1: сцену грузим ТОЛЬКО через NetworkSceneManager.
-            // //удалить // SceneManager.LoadScene(gameSceneName);
-            // //удалить // Важно: SceneManager.LoadScene должен вызываться ПОСЛЕ StartHost
-            //
-            // NetworkSceneManager переносит динамически заспавненные NetworkObject'ы
-            // (наш PlayerPrefab) в DontDestroyOnLoad и возвращает их в новую сцену.
-            // Обычный SceneManager.LoadScene этого не делает — игрок уничтожается.
             NetworkManager.Singleton.SceneManager.LoadScene(gameSceneName, LoadSceneMode.Single);
+            return true;
         }
 
-        public void StartClient()
+        /// <summary>Подключение как клиент. Защищено от двойного вызова.</summary>
+        public bool StartClient()
         {
-            Debug.Log("Подключаемся как Клиент...");
+            if (_isStarting) return false;
+            _isStarting = true;
 
-            // Пункт 1: клиент НЕ грузит сцену сам. Он получит SceneEvent от хоста
-            // после Approval (EnableSceneManagement = 1 в NetworkConfig).
-            // //удалить // SceneManager.LoadScene(gameSceneName); 
+            Debug.Log("Подключаемся как Клиент...");
             NetworkManager.Singleton.StartClient();
+            return true;
         }
+
+        /// <summary>Сброс состояния запуска (если нужно попробовать снова).</summary>
+        public void ResetStartingState() => _isStarting = false;
+
+        public bool IsStarting => _isStarting;
     }
 }

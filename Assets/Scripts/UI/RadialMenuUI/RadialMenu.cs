@@ -27,16 +27,8 @@ namespace Assets.Scripts.Interactables
         public Structure structure;
         public ChestController chest;
 
-        // [Header("Structure")]
-        // [Tooltip("Заголовок меню для структур (если не существ/трупов).")]
-        // public string structureTitleOverride;
-
-        // private Creature _living;
-
         private void Awake()
         {
-            // _living = GetComponent<Creature>();
-
             if (creature == null) creature = GetComponent<Creature>();
             if (corpse == null) corpse = GetComponent<Corpse>();
             if (structure == null) structure = GetComponent<Structure>();

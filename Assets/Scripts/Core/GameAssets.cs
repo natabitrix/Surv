@@ -1,11 +1,14 @@
 // Assets/Scripts/Core/GameAssets.cs
 using Assets.Scripts.Crafting;
 using Assets.Scripts.Creatures;
+using Assets.Scripts.Environment;
 using Assets.Scripts.Items;
 using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
 using Assets.Scripts.UI.RadialMenuUI;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Assets.Scripts.Core
 {
@@ -35,14 +38,28 @@ namespace Assets.Scripts.Core
         [Header("Prefabs")]
         [SerializeField] private GameObject _playerCorpsePrefab;
         [SerializeField] private GameObject _lootBagPrefab;
-        [SerializeField] private RectTransform _characterPreviewImageRect;
-        [SerializeField] private PanelsUIController _panelsUIController;
 
         [Header("Audio")]
         [SerializeField] private NotificationSoundConfig _notificationSoundConfig;
 
         [Header("Radial Menu")]
         [SerializeField] private RadialMenuGlobalConfig _radialMenuGlobalConfig;
+
+        // [Header("Managers")]
+        // private PauseManager _pauseManager;
+        // private PanelsUIController _panelsUIController;
+        // [SerializeField] private PauseManager _pauseManagerPrefab;
+        // [SerializeField] private PanelsUIController _panelsUIControllerPrefab;
+
+        // [Header("PlayerController Refs")]
+        // [SerializeField] private UnderwaterEffects _visualEffects;
+
+        [Header("PlayerRangedCombat Refs")]
+        [SerializeField] private Camera _playerCamera;
+
+        // [Header("PlayerInteraction Refs")]
+        // [SerializeField] private GameObject _interactionUI;
+        // [SerializeField] private TextMeshProUGUI _interactionText;
 
         // === Публичный доступ ===
         public GameSettings GameSettings => _gameSettings;
@@ -54,10 +71,11 @@ namespace Assets.Scripts.Core
         public GameObject LootBagPrefab => _lootBagPrefab;
         public NotificationSoundConfig NotificationSoundConfig => _notificationSoundConfig;
         public RadialMenuGlobalConfig RadialMenuGlobalConfig => _radialMenuGlobalConfig;
-        public RectTransform CharacterPreviewImageRect => _characterPreviewImageRect;
-        public PanelsUIController PanelsUIController => _panelsUIController;
 
-
+        // public PanelsUIController PanelsUIController => _panelsUIController;
+        // public UnderwaterEffects VisualEffects => _visualEffects;
+        // public PauseManager PauseManager => _pauseManager;
+        public Camera PlayerCamera => _playerCamera;
 
         private bool _isPrimary = false;
 
@@ -67,7 +85,7 @@ namespace Assets.Scripts.Core
             // Удаляем весь GameObject, включая LoadingScreenManager/AudioManager/LanguageManager.
             if (Instance != null && Instance != this)
             {
-                Debug.Log("[GameAssets] Защита от дубликата: если Instance уже есть — этот экземпляр лишний");
+                // Debug.Log("[GameAssets] Защита от дубликата: если Instance уже есть — этот экземпляр лишний");
                 Destroy(gameObject);
                 return;
             }
@@ -106,9 +124,6 @@ namespace Assets.Scripts.Core
             // Создаём тех, у кого нет UI-ссылок и кто не на этом объекте.
             CreateChildManager<GameController>("GameController", m =>
                 m.Initialize(_gameSettings));
-
-            // CreateChildManager<PlayerProgress>("PlayerProgress", m =>
-            //     m.Initialize(_itemDatabase, _recipeDatabase));
 
             CreateChildManager<GameTimeUpdater>("GameTimeUpdater");
 

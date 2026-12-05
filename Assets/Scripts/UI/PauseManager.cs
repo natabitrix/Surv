@@ -1,6 +1,7 @@
 using Assets.Scripts.Core;
 using Assets.Scripts.Creatures.Taming;
 using Assets.Scripts.Player;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -28,7 +29,8 @@ namespace Assets.Scripts.UI
 
         private PlayerController _playerController => PlayerController.LocalPlayer;
 
-        [SerializeField] private PanelsUIController _panelsController;
+        private PanelsUIController _panelsUIController;
+
         [SerializeField] private SettingsPanelController _settingsController;
 
         private bool _isPauseOpened = false;
@@ -44,29 +46,36 @@ namespace Assets.Scripts.UI
             Instance = this;
         }
 
+        private void Start()
+        {
+            _panelsUIController = PanelsUIController.Instance;
+            if (_panelsUIController == null)
+                Debug.LogError($"[PlayerInputHandler] PanelsUIController is NULL!", this);
+        }
+
         private void Update()
         {
             // Не открываем паузу поверх экрана смерти
             if (DeathScreenManager.Instance != null && DeathScreenManager.Instance.IsDeathScreenOpened())
                 return;
 
-            if (_input == null || _panelsController == null) return; // ← защита
+            if (_input == null || _panelsUIController == null) return; // ← защита
 
             if (_input.cancel)
             {
                 bool anyPanelsOpened = false;
 
-                if (_panelsController != null)
+                if (_panelsUIController != null)
                 {
-                    if (_panelsController.IsRadialMenuOpened())
+                    if (_panelsUIController.IsRadialMenuOpened())
                     {
                         anyPanelsOpened = true;
-                        _panelsController.CloseRadialMenu();
+                        _panelsUIController.CloseRadialMenu();
                     }
-                    if (_panelsController.IsInventoryOpened())
+                    if (_panelsUIController.IsInventoryOpened())
                     {
                         anyPanelsOpened = true;
-                        _panelsController.CloseAllPanels();
+                        _panelsUIController.CloseAllPanels();
                     }
                 }
 
@@ -166,22 +175,50 @@ namespace Assets.Scripts.UI
 
         // === ВЫХОД ===
 
-        public void LoadMainMenuScene()
+        private void SaveWorld(string SaveString)
         {
             TamingManager.Instance?.SaveAll();
 
             GameTime.Save();
 
             var progress = PlayerController.LocalPlayer.GetComponent<PlayerProgress>();
-            progress?.Save("ReturnToMainMenu");
+            progress?.Save(SaveString);
 
             SetRealPause(false);
+        }
+
+        /// <summary>
+        /// Выход в главное меню: сохраняет мир, останавливает NGO-сессию (если активна),
+        /// затем загружает сцену MainMenu. Без Shutdown повторный StartHost невозможен.
+        /// </summary>
+        public void LoadMainMenuScene()
+        {
+            SaveWorld("LoadMainMenuScene");
+
+            // Pre-task 0.5: останавливаем сетевую сессию перед сменой сцены.
+            // NetworkManager остаётся в состоянии Listening после выгрузки GameWorld,
+            // и повторный StartHost/StartClient блокируется внутренней проверкой NGO.
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            {
+                NetworkManager.Singleton.Shutdown();
+            }
+
             SceneManager.LoadScene(MainMenuScene);
         }
 
-        public void quitGame()
+        /// <summary>
+        /// Выход из игры: сохраняет мир, останавливает NGO-сессию, завершает приложение.
+        /// </summary>
+        public void QuitGame()
         {
-            SetRealPause(false);
+            SaveWorld("QuitGame");
+
+            // Pre-task 0.5: корректное завершение сетевой сессии перед выходом.
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            {
+                NetworkManager.Singleton.Shutdown();
+            }
+
             Application.Quit();
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;

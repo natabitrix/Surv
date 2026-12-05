@@ -66,6 +66,9 @@ namespace Assets.Scripts.Player
             {
                 _survivalSystem.RecoveryHealth(item.healthRecoveryAmount);
             }
+            
+            InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
+            InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
         }
 
         private void EquipArmor(Item item)

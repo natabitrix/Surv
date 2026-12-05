@@ -1,113 +1,142 @@
 using System;
 using Assets.Scripts.Core;
-using Assets.Scripts.InventorySystem;
-using Assets.Scripts.Player;
 using Assets.Scripts.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+
 namespace Assets.Scripts.MainMenu
 {
+    /// <summary>
+    /// UI-слой главного меню: панели, кнопки, настройки, загрузка сцены для сингла.
+    /// Сетевые операции делегирует в MainMenuNetwork.
+    /// </summary>
     public class MainMenuManager : MonoBehaviour
     {
-        public GameObject MainMenuanvas;
-        public GameObject MainMenuPanel;
-        public GameObject SettingsPanel;
-        public String GameScene;
-        public float timeScale = 1f;
+        [Header("Панели")]
+        [SerializeField] private GameObject mainMenuCanvas;
+        [SerializeField] private GameObject mainMenuPanel;
+        [SerializeField] private GameObject settingsPanel;
 
-        [SerializeField] private SettingsPanelController _settingsController;
+        [Header("Кнопки")]
+        [SerializeField] private Button startHostButton;
+        [SerializeField] private Button startClientButton;
+        [SerializeField] private Button startSingleButton;
+        [SerializeField] private Button settingsButton;
+        [SerializeField] private Button exitGameButton;
+
+        [Header("Ссылки")]
+        [SerializeField] private MainMenuNetwork network;
+        [SerializeField] private SettingsPanelController settingsController;
+        [SerializeField] private string gameScene = "GameWorld";
+        [SerializeField] private float timeScale = 1f;
 
         private void Awake()
         {
-            if (MainMenuanvas != null) MainMenuanvas.SetActive(true);
+            if (mainMenuCanvas != null) mainMenuCanvas.SetActive(true);
         }
 
-        public void SetCursorVisible(bool isCursorVisible)
+        private void Start()
         {
-            Cursor.lockState = isCursorVisible ? CursorLockMode.None : CursorLockMode.Locked;
-            Cursor.visible = isCursorVisible;
+            // Подписка на кнопки
+            if (startHostButton != null)
+                startHostButton.onClick.AddListener(OnStartHostClicked);
+            if (startClientButton != null)
+                startClientButton.onClick.AddListener(OnStartClientClicked);
+            if (startSingleButton != null)
+                startSingleButton.onClick.AddListener(OnStartSingleClicked);
+            if (settingsButton != null)
+                settingsButton.onClick.AddListener(OpenSettings);
+            if (exitGameButton != null)
+                exitGameButton.onClick.AddListener(QuitGame);
         }
 
-        // Ставит на паузу полностью игру
-        public void SetRealPause(bool on)
+        // === СЕТЕВЫЕ КНОПКИ ===
+
+        private void OnStartHostClicked()
         {
-            if (on)
-                Time.timeScale = 0;
-            else
-                Time.timeScale = timeScale;
+            if (network == null) { Debug.LogError("[MainMenuManager] network is null"); return; }
+            SetMenuButtonsInteractable(false);
+            if (!network.StartHost())
+                SetMenuButtonsInteractable(true); // неудача — разблокируем
         }
+
+        private void OnStartClientClicked()
+        {
+            if (network == null) { Debug.LogError("[MainMenuManager] network is null"); return; }
+            SetMenuButtonsInteractable(false);
+            if (!network.StartClient())
+                SetMenuButtonsInteractable(true);
+        }
+
+        private void OnStartSingleClicked()
+        {
+            SetMenuButtonsInteractable(false);
+            LoadGameScene();
+        }
+
+        private void SetMenuButtonsInteractable(bool interactable)
+        {
+            if (startHostButton != null) startHostButton.interactable = interactable;
+            if (startClientButton != null) startClientButton.interactable = interactable;
+            if (startSingleButton != null) startSingleButton.interactable = interactable;
+            if (settingsButton != null) settingsButton.interactable = interactable;
+            if (exitGameButton != null) exitGameButton.interactable = interactable;
+        }
+
+        // === НАСТРОЙКИ ===
 
         public void OpenSettings()
         {
-            MainMenuPanel.SetActive(false);
-            SettingsPanel.SetActive(true);
-
-            // Уведомляем контроллер настроек, что панель открыта
-            if (_settingsController != null)
-            {
-                _settingsController.OnSettingsOpened();
-            }
+            if (mainMenuPanel != null) mainMenuPanel.SetActive(false);
+            if (settingsPanel != null) settingsPanel.SetActive(true);
+            settingsController?.OnSettingsOpened();
         }
 
         public void ApplySettings()
         {
-            // Сначала выполняем логику сохранения
-            if (_settingsController != null)
-            {
-                _settingsController.OnSaveButtonClicked();
-            }
-            MainMenuPanel.SetActive(true);
-            SettingsPanel.SetActive(false);
+            settingsController?.OnSaveButtonClicked();
+            if (mainMenuPanel != null) mainMenuPanel.SetActive(true);
+            if (settingsPanel != null) settingsPanel.SetActive(false);
         }
 
         public void CancelSettings()
         {
-            // Сначала выполняем логику отмены
-            if (_settingsController != null)
-            {
-                _settingsController.OnCancelButtonClicked();
-            }
-
-            MainMenuPanel.SetActive(true);
-            SettingsPanel.SetActive(false);
+            settingsController?.OnCancelButtonClicked();
+            if (mainMenuPanel != null) mainMenuPanel.SetActive(true);
+            if (settingsPanel != null) settingsPanel.SetActive(false);
         }
+
+        // === ЗАГРУЗКА СИНГЛА ===
 
         public void LoadGameScene()
         {
             SetRealPause(false);
             SetCursorVisible(false);
 
-            // // Перечитываем файл перед загрузкой сцены
-            // if(PlayerController.LocalPlayer == null)
-            // {
-            //     Debug.LogError("[MainMenuManager] PlayerController.LocalPlayer is null!", this);
-            //     return;
-            // }
-
-            // var playerProgress = PlayerController.LocalPlayer.GetComponent<PlayerProgress>();
-            // if (playerProgress != null)
-            // {
-            //     playerProgress.ReloadFromFile();
-            // }
-            // else
-            // {
-            //     Debug.LogError("[MainMenuManager] PlayerProgress not found!", this);
-            // }
-            
-
-            // ✅ Показываем загрузочный экран
             if (LoadingScreenManager.Instance != null)
             {
                 LoadingScreenManager.Instance.ForceReset();
                 LoadingScreenManager.Instance.Show("Загрузка игры...");
             }
-            
-            SceneManager.LoadScene(GameScene);
+
+            SceneManager.LoadScene(gameScene);
         }
 
+        // === УТИЛИТЫ ===
 
-        public void quitGame()
+        public void SetCursorVisible(bool visible)
+        {
+            Cursor.lockState = visible ? CursorLockMode.None : CursorLockMode.Locked;
+            Cursor.visible = visible;
+        }
+
+        public void SetRealPause(bool on)
+        {
+            Time.timeScale = on ? 0 : timeScale;
+        }
+
+        public void QuitGame()
         {
             Application.Quit();
 #if UNITY_EDITOR

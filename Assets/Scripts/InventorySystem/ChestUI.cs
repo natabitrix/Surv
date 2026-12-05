@@ -45,12 +45,11 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
             Instance = this;
+        }
 
-            var localPlayer = PlayerController.LocalPlayer;
-            if (localPlayer != null)
-            {
-                _inventoryManager = localPlayer.GetComponent<InventoryManager>();
-            }
+        public void Initialize(InventoryManager inventoryManager)
+        {
+            _inventoryManager = inventoryManager;
         }
 
         void CreateChestSlots()
@@ -205,7 +204,7 @@ namespace Assets.Scripts.InventorySystem
             }
 
             CreateChestSlots();
-            
+
             // ПРАВКА (Пункт 11b-7): гарантированная отрисовка после биндинга.
             RefreshUI();
         }

@@ -6,6 +6,7 @@ using Assets.Scripts.UI;
 using System;
 using System.Collections;
 using Assets.Scripts.InventorySystem;
+using Assets.Scripts.Core;
 
 namespace Assets.Scripts.Player
 {
@@ -34,12 +35,9 @@ namespace Assets.Scripts.Player
         public bool drop;
         public bool hideTool;
 
-        // Переменные хотбара удалены, так как мы используем события
-
-        [Header("References")]
-        [SerializeField] private PlayerController _playerController;
-        [SerializeField] private PauseManager _pauseManager;
-        [SerializeField] private PanelsUIController _panelsController;
+        private PlayerController _playerController;
+        private PauseManager _pauseManager;
+        private PanelsUIController _panelsUIController;
 
         [SerializeField] private InputActionReference _fireAction;
         [SerializeField] private InputActionReference _interactAction;
@@ -85,9 +83,23 @@ namespace Assets.Scripts.Player
         {
             _hotbarCoroutines = new Coroutine[10];
             _hotbarActions = new InputAction[10];
+        }
+
+        private void Start()
+        {
+            
+            _playerController = PlayerController.LocalPlayer;
+
+            // Если LocalPlayer еще не назначен, значит это не наш игрок (или порядок Awake такой)
+            if (_playerController == null)
+            {
+                // Для второго игрока это нормально, так как он отключен
+                Debug.LogWarning($"[PlayerInputHandler] LocalPlayer is null in Awake for {gameObject.name}. Skipping initialization.", this);
+                return;
+            }
 
             // Инициализация ссылок на действия хотбара
-            var playerInput = GetComponent<PlayerInput>();
+            var playerInput = _playerController.GetComponent<PlayerInput>();
             if (playerInput != null)
             {
                 for (int i = 0; i < 10; i++)
@@ -102,26 +114,47 @@ namespace Assets.Scripts.Player
                     }
                 }
             }
+
+            _panelsUIController = PanelsUIController.Instance;
+            if (_panelsUIController == null)
+                Debug.LogError($"[PlayerInputHandler] PanelsUIController is NULL!", this);
+
+            _pauseManager = PauseManager.Instance;
+            if (_pauseManager == null)
+                Debug.LogError($"[PlayerInputHandler] PauseManager is NULL!", this);
         }
 
         private void OnEnable()
         {
-            _interactAction.action.Enable();
-            _interactAction.action.started += OnInteractStarted;
-            _interactAction.action.canceled += OnInteractCanceled;
+            if (_interactAction != null && _interactAction.action != null)
+            {
+                _interactAction.action.Enable();
+                _interactAction.action.started += OnInteractStarted;
+                _interactAction.action.canceled += OnInteractCanceled;
+            }
 
-            _targetInventoryAction.action.Enable();
-            _targetInventoryAction.action.started += OnTargetInventoryStarted;
-            _targetInventoryAction.action.canceled += OnTargetInventoryCanceled;
+            if (_targetInventoryAction != null && _targetInventoryAction.action != null)
+            {
+                _targetInventoryAction.action.Enable();
+                _targetInventoryAction.action.started += OnTargetInventoryStarted;
+                _targetInventoryAction.action.canceled += OnTargetInventoryCanceled;
+            }
 
-            _fireAction.action.Enable();
-            _fireAction.action.started += OnFireStarted;
-            _fireAction.action.canceled += OnFireCanceled;
+            if (_fireAction != null && _fireAction.action != null)
+            {
+                _fireAction.action.Enable();
+                _fireAction.action.started += OnFireStarted;
+                _fireAction.action.canceled += OnFireCanceled;
+            }
+
 
             // Включаем действия хотбара
-            foreach (var action in _hotbarActions)
+            if (_hotbarActions != null)
             {
-                if (action != null) action.Enable();
+                foreach (var action in _hotbarActions)
+                {
+                    if (action != null) action.Enable();
+                }
             }
         }
 
@@ -130,7 +163,7 @@ namespace Assets.Scripts.Player
             // ПРАВКА (11c-7): Не отключаем Actions, если это не LocalPlayer.
             // Иначе смерть болванчика отключит ввод для всех игроков.
             if (!IsLocalPlayer()) return;
-            
+
             _interactAction.action.Disable();
             _interactAction.action.started -= OnInteractStarted;
             _interactAction.action.canceled -= OnInteractCanceled;
@@ -151,6 +184,7 @@ namespace Assets.Scripts.Player
             {
                 if (action != null) action.Disable();
             }
+
         }
 
         #region Interact & Fire Logic (Existing)
@@ -199,7 +233,7 @@ namespace Assets.Scripts.Player
             {
                 bool shouldBlock = false;
 
-                if (_panelsController != null && _panelsController.IsRadialMenuOpened())
+                if (_panelsUIController != null && _panelsUIController.IsRadialMenuOpened())
                 {
                     shouldBlock = true;
                 }
@@ -288,7 +322,7 @@ namespace Assets.Scripts.Player
                 return;
             }
 
-            _isPanelOpened = _panelsController != null && _panelsController.IsPanelOpened();
+            _isPanelOpened = _panelsUIController != null && _panelsUIController.IsPanelOpened();
             _isPauseOpened = _pauseManager != null && _pauseManager.IsPauseOpened();
             bool isDeathOpened = DeathScreenManager.Instance != null
                               && DeathScreenManager.Instance.IsDeathScreenOpened();
@@ -442,7 +476,7 @@ namespace Assets.Scripts.Player
 
         public void ForceResetInteract()
         {
-            Debug.Log("ForceResetInteract");
+            // Debug.Log("ForceResetInteract");
             StopRepeatInteract();
             IsForceReset = true; // Ставим флаг
             OnInteractStopPressed?.Invoke();

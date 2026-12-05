@@ -17,6 +17,12 @@ using UnityEngine.UI;
 
 namespace Assets.Scripts.InventorySystem
 {
+    /// <summary>
+    /// Компонент игрока, управляющий логикой инвентаря: выбор слотов, использование,
+    /// выбрасывание, перемещение, ремонт, сохранение экипировки.
+    /// UI-отображение вынесено в InventoryView (префаб): менеджер создаёт его
+    /// для локального игрока и общается с ним через свойство View.
+    /// </summary>
     public class InventoryManager : MonoBehaviour
     {
         // === Ленивые ссылки на компоненты игрока ===
@@ -103,23 +109,18 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
+        // === UI-представление (префаб, создаётся для локального игрока) ===
+        [Header("UI")]
+        [Tooltip("Префаб UI инвентаря. Создаётся только для локального игрока.")]
+        [SerializeField] private InventoryView inventoryViewPrefab;
 
-        [Header("Player Stats Display")]
-        public TMP_Text PlayerLevelText;
-        public TMP_Text PlayerXPText;
-        public TMP_Text PlayerStatPointsAvailableText;
-        public TMP_Text EngramPointsText;
-        public Image valueBarFill;
+        private InventoryView _view;
 
-        [Header("Stat Allocation")]
-        public GameObject StatRowsContainer;
-        public GameObject statRowPrefab;
-
-        [Header("Other Managers")]
-        public NotificationManager notificationManager;
-        [SerializeField] private PanelsUIController _panelsController;
-
-        private List<StatUI> _statRows = new List<StatUI>();
+        /// <summary>
+        /// Экземпляр UI инвентаря этого игрока. null — если это не локальный игрок
+        /// или view ещё не создан. Используется PanelsUIController и ChestUIManager.
+        /// </summary>
+        public InventoryView View => _view;
 
         private int _selectedSlotIndex = -1;
         private SlotOwner _selectedSlotOwner = SlotOwner.Inventory;
@@ -127,17 +128,6 @@ namespace Assets.Scripts.InventorySystem
 
         private void Awake()
         {
-            // Получаем ссылки на компоненты этого же игрока
-            // _playerController = GetComponent<PlayerController>();
-            // _equipment = GetComponent<PlayerEquipment>();
-            // _buildMode = GetComponent<PlayerBuildMode>();
-            // _itemUsage = GetComponent<ItemUsageSystem>();
-            // _itemUsageRouter = GetComponent<ItemUsageRouter>();
-
-            // if (_playerController == null)
-            // {
-            //     Debug.LogError("[InventoryManager] PlayerController not found on this object!", this);
-            // }
             // Ленивые геттеры берут компоненты при первом обращении.
             // Здесь — только ранняя валидация, чтобы ошибка вылезла сразу, а не при первом клике.
             if (PlayerController == null)
@@ -153,35 +143,18 @@ namespace Assets.Scripts.InventorySystem
             // Ждем, пока LocalPlayer будет назначен (порядок Awake не гарантирован)
             while (PlayerController.LocalPlayer == null) yield return null;
 
-            // Теперь безопасно берем компоненты у LocalPlayer (или используем свои, если мы и есть LocalPlayer)
-            // Но так как InventoryManager теперь висит на игроке, мы берем прогресс и выживание через GetComponent
-
-            // _progress = GetComponent<PlayerProgress>();
-            // _survival = GetComponent<PlayerSurvivalSystem>();
-
-            // // Если по какой-то причине их нет на этом объекте (например, забыли добавить в префаб), пробуем найти у LocalPlayer
-            // if (_progress == null && PlayerController.LocalPlayer != null)
-            //     _progress = PlayerController.LocalPlayer.GetComponent<PlayerProgress>();
-
-            // if (_survival == null && PlayerController.LocalPlayer != null)
-            //     _survival = PlayerController.LocalPlayer.GetComponent<PlayerSurvivalSystem>();
-
             if (Progress == null)
             {
                 Debug.LogError("[InventoryManager] PlayerProgress not found! Make sure it's on the player prefab.");
                 yield break;
             }
 
-
             // Регистрируемся в прогрессе
             Progress.RegisterInventoryManager(this);
 
-            InitializeStatRows();
-
-            Progress.OnProgressChanged += RefreshPlayerStatsDisplay;
-
-            if (Survival != null)
-                Survival.OnSurvivalStatsChanged += RefreshSurvivalStatsDisplay;
+            // UI инвентаря нужен только локальному игроку
+            if (PlayerController == PlayerController.LocalPlayer)
+                CreateView();
 
             if (Equipment != null)
             {
@@ -197,104 +170,38 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
-        // === STATS ===
-        // Обновление отображения уровня, опыта и очков
+        /// <summary>
+        /// Создаёт экземпляр InventoryView-префаба для локального игрока
+        /// и инициализирует его системами игрока. Если view уже создан — переинициализирует
+        /// (например, при смене/респавне игрока).
+        /// </summary>
+        private void CreateView()
+        {
+            if (inventoryViewPrefab == null)
+            {
+                Debug.LogError("[InventoryManager] inventoryViewPrefab is not assigned!", this);
+                return;
+            }
+
+            if (_view == null)
+            {
+                _view = Instantiate(inventoryViewPrefab);
+                DontDestroyOnLoad(_view.gameObject); // переживёт смену сцены
+            }
+
+            _view.Initialize(this, Progress, Survival);
+        }
+
+        /// <summary>
+        /// Просит view обновить тексты уровня/опыта/очков.
+        /// Вызывается из PanelsUIController при открытии инвентаря.
+        /// </summary>
         public void RefreshPlayerStatsDisplay()
         {
-            if (_progress == null) return;
-
-            int currentLevel = _progress.Level;
-            float currentExp = _progress.Experience;
-            int engramPoints = _progress.EngramPoints;
-            float totalXPForNextLevel = _progress.GetTotalXPForLevel(_progress.Level + 1);
-
-            if (PlayerLevelText != null)
-                PlayerLevelText.text = $"Уровень: {currentLevel}";
-
-            if (PlayerXPText != null)
-                PlayerXPText.text = $"Опыт: {currentExp} / {totalXPForNextLevel}";
-
-            if (EngramPointsText != null && engramPoints > 0)
-                EngramPointsText.text = $"{engramPoints}";
-
-            if (PlayerStatPointsAvailableText != null)
-            {
-                PlayerStatPointsAvailableText.text = " ";
-                if (_progress.StatPointsAvailable > 0)
-                {
-                    PlayerStatPointsAvailableText.text = $"Очков доступно: {_progress.StatPointsAvailable}";
-                }
-            }
-
-            if (valueBarFill != null)
-            {
-                float fill = totalXPForNextLevel > 0
-                    ? Mathf.Clamp01(currentExp / totalXPForNextLevel)
-                    : 0f;
-                valueBarFill.fillAmount = fill;
-            }
-
-            bool canLevelUp = _progress.StatPointsAvailable > 0;
-            foreach (var row in _statRows)
-            {
-                row.SetPlusButtonInteractable(canLevelUp);
-            }
+            _view?.RefreshPlayerStatsDisplay();
         }
 
-        // Обновление выживательных характеристик (Health, Stamina и т.д.)
-        private void RefreshSurvivalStatsDisplay()
-        {
-            foreach (var row in _statRows)
-            {
-                row.Refresh();
-            }
-        }
-
-        // Инициализация строк характеристик в UI
-        private void InitializeStatRows()
-        {
-
-            if (statRowPrefab == null || StatRowsContainer == null || PlayerController.LocalPlayer != GetComponent<PlayerController>()) return;
-
-            foreach (Transform child in StatRowsContainer.transform)
-                Destroy(child.gameObject);
-
-            var stats = (StatType[])System.Enum.GetValues(typeof(StatType));
-            foreach (var stat in stats)
-            {
-                if (stat != StatType.XP)
-                {
-                    // удалено: GameObject rowObj = Instantiate(statRowPrefab, StatRowsContainer.transform);
-                    // удалено: if (rowObj.TryGetComponent<StatUI>(out var row))
-                    // удалено: {
-                    // удалено:     row.statType = stat;
-                    // удалено:     // === ВАЖНО: Инициализируем конкретными системами ===
-                    // удалено:     row.Initialize(_progress, _survival);
-                    // удалено:     _statRows.Add(row);
-                    // удалено:     row.plusButton.onClick.AddListener(row.OnPlusClicked);
-                    // удалено: }
-
-                    // === ИЗМЕНЕНО: создаём строку неактивной, чтобы OnEnable
-                    // сработал ТОЛЬКО ПОСЛЕ Initialize() (иначе StatUI.OnEnable
-                    // обращается к _survivalSystem == null и спамит ошибками).
-                    GameObject rowObj = Instantiate(statRowPrefab, StatRowsContainer.transform);
-                    rowObj.SetActive(false); // ← ключевая строка: OnEnable ещё не вызовется
-
-                    if (rowObj.TryGetComponent<StatUI>(out var row))
-                    {
-                        row.statType = stat;
-                        // === ВАЖНО: Инициализируем конкретными системами ===
-                        // Теперь OnEnable (при SetActive(true) ниже) увидит уже
-                        // назначенные _progress и _survivalSystem.
-                        row.Initialize(Progress, Survival);
-                        _statRows.Add(row);
-                        row.plusButton.onClick.AddListener(row.OnPlusClicked);
-                    }
-
-                    rowObj.SetActive(true); // ← теперь OnEnable отработает корректно
-                }
-            }
-        }
+        // === STATS ===
 
         // === USAGE ===
         public void SelectSlot(int slotIndex, SlotOwner owner, InventorySlotUI slotUI = null)
@@ -361,7 +268,6 @@ namespace Assets.Scripts.InventorySystem
 
         public int GetLocalSlotIndex(int globalSlotIndex, SlotOwner owner)
         {
-
             int localSlotIndex = -1;
 
             if (owner == SlotOwner.Hotbar)
@@ -378,8 +284,6 @@ namespace Assets.Scripts.InventorySystem
 
         public void UseSelectedSlot()
         {
-            // Не использовать, если панели не открыты
-            // if (_panelsController == null || !_panelsController.IsPanelOpened()) return;
             if (_selectedSlotIndex < 0) return;
             if (_selectedSlotUI == null) return;
 
@@ -399,20 +303,17 @@ namespace Assets.Scripts.InventorySystem
             {
                 _progress.hotbarInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
                 _progress.hotbarInventoryData.NotifyChanged();
-                // ДОБАВЛЕНО (Шаг 2.3): хотбар изменился
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
             }
             else if (_selectedSlotOwner == SlotOwner.Inventory)
             {
                 _progress.mainInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
                 _progress.mainInventoryData.NotifyChanged();
-                // ДОБАВЛЕНО (Шаг 2.3): основной инвентарь изменился
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
             }
 
             _progress.Save("InventoryManager.HandleStructurePlaced");
         }
-
 
         // === DROP ===
         public void DropItemFromSlot(int localSlotIndex, SlotOwner owner)
@@ -421,13 +322,13 @@ namespace Assets.Scripts.InventorySystem
 
             InventorySlot slot = null;
             InventoryData sourceData = null;
-            bool fromHotbar = false;   // ДОБАВЛЕНО (Шаг 2.3): флаг источника
+            bool fromHotbar = false;
 
             if (owner == SlotOwner.Hotbar && localSlotIndex < _progress.hotbarInventoryData.slots.Count)
             {
                 slot = _progress.hotbarInventoryData.slots[localSlotIndex];
                 sourceData = _progress.hotbarInventoryData;
-                fromHotbar = true;      // ДОБАВЛЕНО (Шаг 2.3)
+                fromHotbar = true;
             }
             else if (owner == SlotOwner.Inventory && localSlotIndex < _progress.mainInventoryData.slots.Count)
             {
@@ -441,7 +342,7 @@ namespace Assets.Scripts.InventorySystem
             Item itemToDrop = slot.item;
             int countToDrop = slot.count;
             float durabilityToDrop = slot.currentDurability;
-            ItemType itemType = itemToDrop.itemType; // ← сохраняем тип заранее
+            ItemType itemType = itemToDrop.itemType;
 
             // === Создаём список для LootBagManager ===
             var itemsToDrop = new List<(Item item, int count, float durability)>
@@ -494,7 +395,6 @@ namespace Assets.Scripts.InventorySystem
 
             _progress.Save("InventoryManager.DropItemFromSlot");
 
-            // ДОБАВЛЕНО (Шаг 2.3): уведомить хаб, какой инвентарь изменился
             if (fromHotbar) InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
             else InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
 
@@ -504,7 +404,9 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
-        // Вызывается по кнопке PlayerInventoryDropButton "Выбросить всё"
+        /// <summary>
+        /// Вызывается по кнопке PlayerInventoryDropButton "Выбросить всё".
+        /// </summary>
         public void DropItemsFromInventory()
         {
             var progress = _progress;
@@ -521,7 +423,9 @@ namespace Assets.Scripts.InventorySystem
             );
         }
 
-        // Вызывается по кнопке OtherInventoryDropButton "Выбросить всё"
+        /// <summary>
+        /// Вызывается по кнопке OtherInventoryDropButton "Выбросить всё".
+        /// </summary>
         public void DropItemsFromChest()
         {
             var chestUI = ChestUI.Instance;
@@ -641,7 +545,6 @@ namespace Assets.Scripts.InventorySystem
 
             sourceData.NotifyChanged();
 
-            // ДОБАВЛЕНО (Шаг 2.3): уведомить хаб, какой инвентарь очистился
             if (ReferenceEquals(sourceData, _progress.hotbarInventoryData))
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
             else if (ReferenceEquals(sourceData, _progress.mainInventoryData))
@@ -650,7 +553,9 @@ namespace Assets.Scripts.InventorySystem
             NotificationManager.Instance?.Show($"Выброшено в сумку: {itemsToDrop.Count} стаков", null);
         }
 
-        // вызывается по клавише _inputHandler.drop "Выбросить"
+        /// <summary>
+        /// Вызывается по клавише _inputHandler.drop "Выбросить".
+        /// </summary>
         public void DropItemFromSlotByDropKey()
         {
             if (_inputHandler != null && _inputHandler.drop && _selectedSlotIndex > -1)
@@ -665,7 +570,6 @@ namespace Assets.Scripts.InventorySystem
         }
 
         // === MOVE ===
-
         public void MoveAllToChest()
         {
             var chestUI = ChestUI.Instance;
@@ -721,7 +625,6 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
-
         // === Экипирует сохраненный инструмент при загрузке ===
         public void EquipSavedEquippedItem(PlayerSaveData saveData)
         {
@@ -765,10 +668,9 @@ namespace Assets.Scripts.InventorySystem
         }
 
         // === Ремонт предмета ===
-
         public void TryRepairItem(int slotIndex, SlotOwner owner)
         {
-            InventorySlot slot = GetSlotByIndex(slotIndex); // У тебя уже есть этот метод
+            InventorySlot slot = GetSlotByIndex(slotIndex);
             if (slot == null || slot.IsEmpty || slot.currentDurability < 0) return;
             if (slot.currentDurability >= slot.item.maxDurability)
             {
@@ -818,7 +720,6 @@ namespace Assets.Scripts.InventorySystem
                 // 5. Обновляем UI
                 RefreshAllUIs();
                 _progress.Save("InventoryManager.Repair");
-                // ДОБАВЛЕНО (Шаг 2.3): ингредиенты ушли из mainInventory
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
             }
             else
@@ -827,55 +728,30 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
-
-        // private void OnDestroy()
-        // {
-        //     if (_progress != null)
-        //         _progress.OnProgressChanged -= RefreshPlayerStatsDisplay;
-
-        //     if (_survival != null)
-        //         _survival.OnSurvivalStatsChanged -= RefreshSurvivalStatsDisplay;
-
-        //     if (_equipment != null)
-        //     {
-        //         _equipment.OnEquipped -= RefreshAllUIs;
-        //         _equipment.OnUnequipped -= RefreshAllUIs;
-        //     }
-        // }
-
         private void OnDestroy()
         {
-            if (Progress != null)
-                Progress.OnProgressChanged -= RefreshPlayerStatsDisplay;
-
-            if (Survival != null)
-                Survival.OnSurvivalStatsChanged -= RefreshSurvivalStatsDisplay;
-
-            if (Equipment != null)
+            if (_equipment != null)
             {
-                Equipment.OnEquipped -= RefreshAllUIs;
-                Equipment.OnUnequipped -= RefreshAllUIs;
+                _equipment.OnEquipped -= RefreshAllUIs;
+                _equipment.OnUnequipped -= RefreshAllUIs;
             }
 
-            if (BuildMode != null)
+            if (_buildMode != null)
             {
-                BuildMode.OnBuildActive -= RefreshAllUIs;
-                BuildMode.OnBuildExit -= RefreshAllUIs;
-                BuildMode.OnStructurePlaced -= HandleStructurePlaced;
+                _buildMode.OnBuildActive -= RefreshAllUIs;
+                _buildMode.OnBuildExit -= RefreshAllUIs;
+                _buildMode.OnStructurePlaced -= HandleStructurePlaced;
             }
+
+            _view = null;
         }
 
-
-        // Обновление UI при смене экипировки
+        // Обновление UI при смене экипировки/строительства.
+        // InventoryUI/HotbarUI/CraftingUI/EngramUI сами подписаны на InventoryEventsHub,
+        // поэтому здесь достаточно обновить строки статов через view.
         public void RefreshAllUIs()
         {
-            var inventoryUI = FindAnyObjectByType<InventoryUI>();
-            var hotbarUI = FindAnyObjectByType<HotbarUI>();
-            if (inventoryUI != null) inventoryUI.RefreshUI();
-            if (hotbarUI != null) hotbarUI.RefreshUI();
+            _view?.RefreshPlayerStatsDisplay();
         }
-
-
-
     }
 }

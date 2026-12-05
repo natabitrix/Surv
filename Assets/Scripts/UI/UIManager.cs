@@ -1,3 +1,4 @@
+// Assets/Scripts/UI/UIManager.cs
 using Assets.Scripts.Core;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Player;
@@ -5,25 +6,33 @@ using UnityEngine;
 
 namespace Assets.Scripts.UI
 {
+    /// <summary>
+    /// Глобальный координатор экранов UI: HUD, hotbar, пауза, смерть.
+    /// Не знает про внутренности HUD — общается с HUDManager.
+    /// Хотбар теперь часть префаба InventoryView, поэтому UIManager
+    /// получает его через InventoryManager.View локального игрока.
+    /// </summary>
     public class UIManager : MonoBehaviour
     {
         public static UIManager Instance { get; private set; }
 
         [Header("HUD")]
-        [SerializeField] private GameObject _hudRoot;
-
-        [Header("Hotbar")]
-        [SerializeField] private HotbarUI _hotbarUI;
-        [SerializeField] private GameObject _hotbarRoot;
+        [Tooltip("Менеджер HUD. Управляет созданием/показом HUD через HUDView.")]
+        [SerializeField] private HUDManager _hudManager;
 
         [Header("Экраны")]
-        [SerializeField] private GameObject _deathScreenRoot; // fallback
+        [Tooltip("Fallback-объект экрана смерти, если DeathScreenManager не найден.")]
+        [SerializeField] private GameObject _deathScreenRoot;
+
+        [Tooltip("Корневой объект экрана паузы.")]
         [SerializeField] private GameObject _pauseScreenRoot;
 
         [Header("Ссылки на менеджеры")]
+        [Tooltip("Менеджер паузы.")]
         [SerializeField] private PauseManager _pauseManager;
 
         [Header("Прочее")]
+        [Tooltip("Автоматически подписываться на события смерти/респавна локального игрока.")]
         [SerializeField] private bool _autoSubscribe = true;
 
         private bool _isSubscribed = false;
@@ -51,6 +60,17 @@ namespace Assets.Scripts.UI
         private void Start()
         {
             if (_autoSubscribe && !_isSubscribed) TrySubscribe();
+        }
+
+        /// <summary>
+        /// Ленивый доступ к InventoryManager локального игрока.
+        /// Через него получаем InventoryView и хотбар.
+        /// </summary>
+        private InventoryManager GetInventoryManager()
+        {
+            var localPlayer = PlayerController.LocalPlayer;
+            if (localPlayer == null) return null;
+            return localPlayer.GetComponent<InventoryManager>();
         }
 
         private void TrySubscribe()
@@ -96,12 +116,11 @@ namespace Assets.Scripts.UI
         {
             Debug.Log("[UIManager] Игрок умер.");
 
-            // Если пауза открыта — закрываем
             if (_pauseManager != null && _pauseManager.IsPauseOpened())
                 _pauseManager.ResumeFromPause();
 
-            SetActiveSafe(_hudRoot, false);
-            SetActiveSafe(_hotbarRoot, false);
+            _hudManager?.SetVisible(false);
+            SetHotbarVisible(false);
 
             if (DeathScreenManager.Instance != null)
                 DeathScreenManager.Instance.Show();
@@ -118,11 +137,11 @@ namespace Assets.Scripts.UI
             else
                 SetActiveSafe(_deathScreenRoot, false);
 
-            SetActiveSafe(_hudRoot, true);
-            SetActiveSafe(_hotbarRoot, true);
+            _hudManager?.SetVisible(true);
+            SetHotbarVisible(true);
 
-            if (_hotbarUI != null)
-                _hotbarUI.RefreshUI();
+            var inventoryManager = GetInventoryManager();
+            inventoryManager?.View?.RefreshPlayerStatsDisplay();
         }
 
         // ==========================================
@@ -132,15 +151,28 @@ namespace Assets.Scripts.UI
         public void SetPauseVisible(bool visible)
         {
             SetActiveSafe(_pauseScreenRoot, visible);
-            SetActiveSafe(_hotbarRoot, !visible && !IsDeathScreenVisible());
+            SetHotbarVisible(!visible && !IsDeathScreenVisible());
         }
 
-        public void SetHudVisible(bool visible) => SetActiveSafe(_hudRoot, visible);
-        public void SetHotbarVisible(bool visible) => SetActiveSafe(_hotbarRoot, visible);
+        public void SetHudVisible(bool visible) => _hudManager?.SetVisible(visible);
 
+        /// <summary>
+        /// Показывает/скрывает хотбар. Хотбар теперь часть InventoryView,
+        /// поэтому делегируем в view локального игрока.
+        /// </summary>
+        public void SetHotbarVisible(bool visible)
+        {
+            var inventoryManager = GetInventoryManager();
+            inventoryManager?.View?.SetHotbarVisible(visible);
+        }
+
+        /// <summary>
+        /// Обновляет UI инвентаря/хотбара. Вызывается после респавна и т.п.
+        /// </summary>
         public void RefreshAll()
         {
-            if (_hotbarUI != null) _hotbarUI.RefreshUI();
+            var inventoryManager = GetInventoryManager();
+            inventoryManager?.View?.RefreshPlayerStatsDisplay();
         }
 
         // ==========================================

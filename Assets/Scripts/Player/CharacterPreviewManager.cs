@@ -3,71 +3,114 @@ using System.Collections;
 using Assets.Scripts.Core;
 using Assets.Scripts.Player;
 using UnityEngine;
-using UnityEngine.InputSystem; // Подключаем новый инпут
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
-namespace Assets.Scripts.UI
+namespace Assets.Scripts.Player
 {
+    /// <summary>
+    /// Превью 3D-модели персонажа в правой части панели инвентаря.
+    /// Живёт внутри префаба InventoryView. Управляет камерой превью,
+    /// создаёт копию модели игрока и вращает её по мыши.
+    /// PlayerInputHandler получает через LocalPlayer (view создаётся после его появления).
+    /// </summary>
     public class CharacterPreviewManager : MonoBehaviour
     {
         [Header("References")]
-        public GameObject previewCamera;
-        public GameObject playerModel; // текущая модель персонажа
-        private RectTransform _previewImageRect; // RawImage RectTransform для проверки попадания
+        [Tooltip("Камера превью. Должна быть внутри префаба InventoryView.")]
+        [SerializeField] private GameObject previewCamera;
+
+        [Tooltip("Префаб модели персонажа для превью (или объект-шаблон).")]
+        [SerializeField] private GameObject playerModel;
+
+        [Tooltip("RawImage, в области которого работает вращение модели. Внутри префаба InventoryView.")]
+        [SerializeField] private RectTransform previewImageRect;
+
+        [Tooltip("Preview Parent Rect Transform")]
+        [SerializeField] private Transform previewParentRect;
 
         [Header("Rotation Settings")]
-        public float horizontalSensitivity = 0.5f; // Чувствительность по горизонтали
-        public float verticalSensitivity = 0.5f;   // Чувствительность по вертикали
+        [Tooltip("Чувствительность вращения по горизонтали.")]
+        [SerializeField] private float horizontalSensitivity = 0.5f;
 
-        private Transform previewParent;
+        [Tooltip("Чувствительность вращения по вертикали.")]
+        [SerializeField] private float verticalSensitivity = 0.5f;
+
+        
         private GameObject previewInstance;
         private Transform rotationTarget;
-        
+        private Transform previewParent;
+
         private bool isRotating = false;
         private Vector2 rotationAngles = new Vector2(0f, 180f); // X — вертикаль, Y — горизонталь
 
-        private PlayerInputHandler _input => PlayerController.LocalPlayer != null
-            ? PlayerController.LocalPlayer.GetComponent<PlayerInputHandler>()
-            : null;
+        private PlayerInputHandler _input;
+        private bool _subscribed = false;
 
-        // ========================
-        // SUBSCRIPTION TO INPUT EVENTS
-        // ========================
+        /// <summary>
+        /// Явная инициализация из InventoryView. Вызывается после создания префаба,
+        /// когда LocalPlayer уже существует. Подписывается на ввод и запоминает RawImage.
+        /// </summary>
+        public void Initialize()
+        {
+            BindInput();
+            Subscribe();
+        }
+
         private void OnEnable()
         {
-
-            if (_input != null)
-            {
-                // Подписываемся на событие начала "огня" (ЛКМ)
-                _input.OnFireTriggered += StartRotationCheck;
-                // Подписываемся на событие окончания "огня"
-                _input.OnFireEnded += StopRotation;
-            }
-
-            _previewImageRect = GameAssets.Instance.CharacterPreviewImageRect;
+            // На случай, если Initialize ещё не вызывался, но LocalPlayer уже есть.
+            BindInput();
+            Subscribe();
         }
 
         private void OnDisable()
         {
+            Unsubscribe();
+        }
+
+        private void BindInput()
+        {
+            if (_input != null) return;
+            if (PlayerController.LocalPlayer == null) return;
+
+            _input = PlayerController.LocalPlayer.GetComponent<PlayerInputHandler>();
+        }
+
+        private void Subscribe()
+        {
+            if (_subscribed) return;
+            if (_input == null) return;
+
+            _input.OnFireTriggered -= StartRotationCheck;
+            _input.OnFireTriggered += StartRotationCheck;
+            _input.OnFireEnded -= StopRotation;
+            _input.OnFireEnded += StopRotation;
+            _subscribed = true;
+        }
+
+        private void Unsubscribe()
+        {
+            if (!_subscribed) return;
+
             if (_input != null)
             {
                 _input.OnFireTriggered -= StartRotationCheck;
                 _input.OnFireEnded -= StopRotation;
             }
-            // Сбрасываем вращение при закрытии панели
-            isRotating = false;
+            _subscribed = false;
         }
 
-        // Вызывается событием при нажатии ЛКМ
+        // ========================
+        // SUBSCRIPTION TO INPUT EVENTS
+        // ========================
+
         private void StartRotationCheck()
         {
-            // Проверяем, находится ли курсор над областью превью ТОЛЬКО в момент нажатия
             if (IsMouseOverPreview())
-            {
                 isRotating = true;
-            }
         }
 
-        // Вызывается событием при отпускании ЛКМ
         private void StopRotation()
         {
             isRotating = false;
@@ -77,6 +120,10 @@ namespace Assets.Scripts.UI
         // PREVIEW MANAGEMENT
         // ========================
 
+        /// <summary>
+        /// Открывает превью: включает камеру и создаёт копию модели.
+        /// Если уже открыто — ничего не делает.
+        /// </summary>
         public void OpenPreview()
         {
             if (!previewCamera) return;
@@ -119,6 +166,9 @@ namespace Assets.Scripts.UI
             }
         }
 
+        /// <summary>
+        /// Пересоздаёт превью (например, при смене экипировки).
+        /// </summary>
         public void RefreshPreview()
         {
             if (previewCamera != null && previewCamera.activeSelf)
@@ -128,6 +178,9 @@ namespace Assets.Scripts.UI
             }
         }
 
+        /// <summary>
+        /// Закрывает превью: выключает камеру и уничтожает копию модели.
+        /// </summary>
         public void ClosePreview()
         {
             if (previewCamera) previewCamera.SetActive(false);
@@ -144,34 +197,30 @@ namespace Assets.Scripts.UI
         // ROTATION LOGIC (UPDATE)
         // ========================
 
-        void LateUpdate()
+        private void LateUpdate()
         {
             if (rotationTarget == null || !isRotating) return;
 
-            // Читаем дельту мыши из НОВОЙ системы ввода
-            // Mouse.current.delta возвращает вектор смещения за кадр
             Vector2 mouseDelta = Mouse.current?.delta.ReadValue() ?? Vector2.zero;
 
             if (mouseDelta != Vector2.zero)
             {
-                // Вращаем: Mouse X влияет на Y угол (горизонт), Mouse Y на X угол (вертикаль)
                 rotationAngles.y += mouseDelta.x * horizontalSensitivity;
                 rotationAngles.x -= mouseDelta.y * verticalSensitivity;
-
-                // Ограничение по вертикали (чтобы не перевернуть модель вверх ногами)
                 rotationAngles.x = Mathf.Clamp(rotationAngles.x, -80f, 80f);
             }
 
             rotationTarget.localEulerAngles = new Vector3(rotationAngles.x, rotationAngles.y, 0f);
         }
 
+        /// <summary>
+        /// Сбрасывает вращение модели к начальному.
+        /// </summary>
         public void ResetRotation()
         {
             rotationAngles = new Vector2(0f, 180f);
             if (rotationTarget != null)
-            {
                 rotationTarget.localEulerAngles = new Vector3(rotationAngles.x, rotationAngles.y, 0f);
-            }
             isRotating = false;
         }
 
@@ -179,15 +228,14 @@ namespace Assets.Scripts.UI
         // UTILITIES
         // ========================
 
-        bool IsMouseOverPreview()
+        private bool IsMouseOverPreview()
         {
-            if (_previewImageRect == null) return false;
-            
-            // Используем RectTransformUtility для проверки попадания точки в прямоугольник UI
-            return RectTransformUtility.RectangleContainsScreenPoint(_previewImageRect, Mouse.current.position.ReadValue());
+            if (previewImageRect == null) return false;
+            return RectTransformUtility.RectangleContainsScreenPoint(
+                previewImageRect, Mouse.current.position.ReadValue());
         }
 
-        void SetLayerRecursively(GameObject obj, int layer)
+        private void SetLayerRecursively(GameObject obj, int layer)
         {
             obj.layer = layer;
             foreach (Transform child in obj.transform)

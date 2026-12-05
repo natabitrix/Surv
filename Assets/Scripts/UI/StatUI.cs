@@ -1,25 +1,41 @@
+// Assets/Scripts/UI/StatUI.cs
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using Assets.Scripts.Core;
 using Assets.Scripts.Utils;
-using System.Collections.Generic;
-using Assets.Scripts.Player; // ← ДОБАВЛЕНО: для PlayerController.LocalPlayer
+using Assets.Scripts.Player;
 
 namespace Assets.Scripts.UI
 {
+    /// <summary>
+    /// Строка стата (HUD или инвентарь). Хранит ссылки на визуальные элементы,
+    /// подписывается на события систем конкретного игрока и обновляет отображение.
+    /// Не ищет LocalPlayer самостоятельно — системы передаются через Initialize.
+    /// </summary>
     public class StatUI : MonoBehaviour
     {
         [Header("References")]
+        [Tooltip("Текст с названием стата.")]
         public TMP_Text nameLabel;
+
+        [Tooltip("Текст со значением стата (формат зависит от конфига).")]
         public TMP_Text valueLabel;
 
+        [Tooltip("Кнопка '+' для распределения очков статов. Может быть null для HUD-строк.")]
         public Button plusButton;
+
+        [Tooltip("Иконка стата (основная, для инвентаря/экрана прокачки).")]
         public Image iconImage;
+
+        [Tooltip("Полоса заполнения значения (для инвентаря/экрана прокачки).")]
         public Image valueBarFill;
 
-        public Image HUDIconImage; //HUD
-        public Image HUDIconImageFill; //HUD
+        [Tooltip("Иконка стата в HUD.")]
+        public Image HUDIconImage;
+
+        [Tooltip("Полоса заполнения иконки в HUD.")]
+        public Image HUDIconImageFill;
 
         [Header("Icons")]
         public Sprite XPIcon;
@@ -35,63 +51,73 @@ namespace Assets.Scripts.UI
         public Sprite fortitudeIcon;
         public Sprite torporIcon;
 
-
         [Header("Config")]
+        [Tooltip("Тип стата. Должен быть назначен ДО вызова Initialize.")]
         public StatType statType;
 
-
         private StatConfigData _config;
-
-        // === НОВОЕ: Локальные ссылки вместо синглтонов ===
         private PlayerProgress _playerProgress;
         private PlayerSurvivalSystem _survivalSystem;
 
-        void Awake()
-        {
-            _config = StatConfigManager.Get(statType);
-            if (_config == null)
-            {
-                Debug.LogError($"Нет конфига для {statType}");
-                // удалено: enabled = false;
-                // удалено: return;
-                // === ИЗМЕНЕНО: не отключаем компонент при отсутствии конфига ===
-                // Если отключить (enabled = false), то OnEnable/OnDisable не будут вызываться,
-                // и ленивая привязка к LocalPlayer (TryLazyBind) никогда не сработает.
-                // Вместо этого просто логируем и позволяем Refresh() выходить по проверке _config == null.
-            }
-
-        }
-
         /// <summary>
-        /// Вызывается из HUDManager или InventoryManager при создании строки.
+        /// Инициализация строки системами конкретного игрока.
+        /// Читает конфиг по уже назначенному statType, подписывается на события
+        /// и делает первый Refresh. Можно вызывать повторно при смене игрока —
+        /// старые подписки снимутся, новые установятся.
         /// </summary>
+        /// <param name="progress">Система прогресса игрока.</param>
+        /// <param name="survival">Система выживания игрока.</param>
         public void Initialize(PlayerProgress progress, PlayerSurvivalSystem survival)
         {
+            Unsubscribe();
+
             _playerProgress = progress;
             _survivalSystem = survival;
 
-            // Сразу обновляем, чтобы не ждать события
+            // Конфиг читаем здесь, а не в Awake: statType назначается HUDView/InventoryManager
+            // уже после Instantiate, то есть после Awake.
+            _config = StatConfigManager.Get(statType);
+            if (_config == null)
+                Debug.LogError($"[StatUI] Нет конфига для {statType}");
+
+            Subscribe();
             Refresh();
         }
 
-
-        void OnEnable()
+        private void OnEnable()
         {
-            // === ДОБАВЛЕНО: ленивая привязка к LocalPlayer ===
-            // HUD-виджеты и строки инвентаря могут включаться раньше,
-            // чем игрок заспавнится и Initialize() будет вызван.
-            TryLazyBind();
+            Subscribe();
+            Refresh();
+        }
 
+        private void OnDisable()
+        {
+            Unsubscribe();
+        }
+
+        /// <summary>
+        /// Подписывается на события систем игрока. Идемпотентно:
+        /// повторный вызов не создаёт двойных подписок.
+        /// </summary>
+        private void Subscribe()
+        {
             if (_playerProgress != null)
+            {
+                _playerProgress.OnProgressChanged -= Refresh;
                 _playerProgress.OnProgressChanged += Refresh;
+            }
 
             if (_survivalSystem != null)
+            {
+                _survivalSystem.OnSurvivalStatsChanged -= Refresh;
                 _survivalSystem.OnSurvivalStatsChanged += Refresh;
-
-            Refresh();
+            }
         }
 
-        void OnDisable()
+        /// <summary>
+        /// Снимает подписки с событий систем игрока.
+        /// </summary>
+        private void Unsubscribe()
         {
             if (_playerProgress != null)
                 _playerProgress.OnProgressChanged -= Refresh;
@@ -100,64 +126,24 @@ namespace Assets.Scripts.UI
                 _survivalSystem.OnSurvivalStatsChanged -= Refresh;
         }
 
-        // === ДОБАВЛЕНО: ленивая привязка к LocalPlayer ===
-        // Ищет PlayerProgress и PlayerSurvivalSystem у текущего LocalPlayer, если ссылок ещё нет.
-        // Подписки идемпотентны (сначала -=, потом +=), чтобы не было двойных вызовов Refresh.
-        private void TryLazyBind()
-        {
-            if (_playerProgress != null && _survivalSystem != null) return;
-
-            var lp = PlayerController.LocalPlayer;
-            if (lp == null) return;
-
-            bool progressWasNull = _playerProgress == null;
-            bool survivalWasNull = _survivalSystem == null;
-
-            if (_playerProgress == null)
-                _playerProgress = lp.GetComponent<PlayerProgress>();
-
-            if (_survivalSystem == null)
-                _survivalSystem = lp.GetComponent<PlayerSurvivalSystem>();
-
-            // Если только что получили ссылки — подпишемся (идемпотентно)
-            if (progressWasNull && _playerProgress != null)
-            {
-                _playerProgress.OnProgressChanged -= Refresh;
-                _playerProgress.OnProgressChanged += Refresh;
-            }
-
-            if (survivalWasNull && _survivalSystem != null)
-            {
-                _survivalSystem.OnSurvivalStatsChanged -= Refresh;
-                _survivalSystem.OnSurvivalStatsChanged += Refresh;
-            }
-        }
-
+        /// <summary>
+        /// Обновляет отображение строки по текущим данным систем игрока.
+        /// Вызывается по событиям, а также вручную из Initialize/OnEnable.
+        /// </summary>
         public void Refresh()
         {
             if (_config == null) return;
 
-            // === ДОБАВЛЕНО: попытка ленивой привязки перед обновлением ===
-            // Если OnEnable сработал до появления игрока, здесь можно "догнать" ссылки.
-            TryLazyBind();
-
-            // Название
             if (nameLabel != null)
                 nameLabel.text = _config.displayName;
 
             float currentValue = 0f;
             float maxValue = 0f;
 
-            // TODO: иконка кислорода активна только если в воде
             if (statType == StatType.Oxygen)
             {
-                if (_survivalSystem != null)
-                {
-                    if (HUDIconImage != null)
-                    {
-                        HUDIconImage.gameObject.SetActive(_survivalSystem.IsUnderwater);
-                    }
-                }
+                if (_survivalSystem != null && HUDIconImage != null)
+                    HUDIconImage.gameObject.SetActive(_survivalSystem.IsUnderwater);
             }
 
             if (statType == StatType.XP)
@@ -167,34 +153,20 @@ namespace Assets.Scripts.UI
                     currentValue = _playerProgress.Experience;
                     maxValue = _playerProgress.GetTotalXPForLevel(_playerProgress.Level + 1);
                 }
-
             }
             else
             {
-                // Максимум всегда из PlayerProgress
                 if (_playerProgress != null)
-                {
                     maxValue = _playerProgress.GetMaxValue(statType, _config.baseValue, _config.affectsMaxValue);
-                }
                 else
-                {
-                    maxValue = _config.baseValue; // fallback
-                }
+                    maxValue = _config.baseValue;
 
-
-                // Если это выживательная стата (тратится), иначе выводим maxValue
                 if (_config.isDynamic)
-                {
                     currentValue = GetCurrentFromSurvival(statType, maxValue);
-                }
                 else
-                {
-                    // Debug.Log($"{_config.displayName} displayFormatString:{_config.displayFormatString} currentValue:{currentValue} maxValue:{maxValue}");
                     currentValue = maxValue;
-                }
             }
 
-            // Форматирование
             if (valueLabel != null)
             {
                 string formattedCurrentValue = NumberFormatter.WithOneDecimal(currentValue);
@@ -217,7 +189,6 @@ namespace Assets.Scripts.UI
             if (HUDIconImageFill != null)
                 HUDIconImageFill.fillAmount = fillAmount;
 
-            // Кнопка "+"
             if (plusButton != null)
             {
                 plusButton.gameObject.SetActive(_config.showPlusButton);
@@ -227,9 +198,10 @@ namespace Assets.Scripts.UI
             UpdateIcon();
         }
 
-
-
-
+        /// <summary>
+        /// Обработчик нажатия на кнопку '+'. Распределяет очко стата
+        /// и обновляет отображение. Назначается в инспекторе на OnClick кнопки.
+        /// </summary>
         public void OnPlusClicked()
         {
             if (_playerProgress != null)
@@ -237,29 +209,25 @@ namespace Assets.Scripts.UI
             Refresh();
         }
 
+        /// <summary>
+        /// Включает/выключает кнопку '+'. Защищено от null plusButton.
+        /// </summary>
+        /// <param name="interactable">true — кнопка доступна, false — заблокирована.</param>
         public void SetPlusButtonInteractable(bool interactable)
         {
-            // ПРАВКА (Пункт 11c-2): защита от MissingReferenceException
             if (plusButton == null) return;
-            
             plusButton.interactable = interactable;
         }
 
+        /// <summary>
+        /// Возвращает текущее значение динамической статы из PlayerSurvivalSystem.
+        /// Для стат без "текущего" состояния (MeleeDamage, Speed и т.п.) возвращает defaultMax.
+        /// Если система ещё не привязана — тоже возвращает defaultMax.
+        /// </summary>
         private float GetCurrentFromSurvival(StatType type, float defaultMax)
         {
             if (_survivalSystem == null)
-            {
-                // удалено: Debug.LogError($"{type}: _survivalSystem is null!");
-                // удалено: return defaultMax;
-
-                // === ИЗМЕНЕНО: не спамим LogError, а тихо возвращаем fallback ===
-                // _survivalSystem == null — нормальная ситуация в первые кадры
-                // (HUD-виджет включён до спавна игрока) и при пересоздании игрока.
-                // Пробуем лениво достать ссылки; если не вышло — просто maxValue.
-                TryLazyBind();
-                if (_survivalSystem == null)
-                    return defaultMax;
-            }
+                return defaultMax;
 
             return type switch
             {
@@ -270,9 +238,6 @@ namespace Assets.Scripts.UI
                 StatType.Water => _survivalSystem.Water,
                 StatType.Weight => _survivalSystem.Weight,
                 StatType.Torpor => _survivalSystem.Torpor,
-
-                // Остальные характеристики (MeleeDamage, Speed и т.д.) — не имеют "текущего" состояния,
-                // они всегда равны максимуму (или производным от экипировки/инвентаря)
                 _ => defaultMax
             };
         }
@@ -294,25 +259,25 @@ namespace Assets.Scripts.UI
             _ => null
         };
 
-
-
+        /// <summary>
+        /// Обновляет иконки стата во всех назначенных Image.
+        /// </summary>
         private void UpdateIcon()
         {
             Sprite sprite = GetIconForStat(statType);
 
             void SetSprite(Image img)
             {
-                if (img != null)
+                if (img == null) return;
+
+                if (sprite != null)
                 {
-                    if (sprite != null)
-                    {
-                        img.sprite = sprite;
-                        img.enabled = true;
-                    }
-                    else
-                    {
-                        img.enabled = false;
-                    }
+                    img.sprite = sprite;
+                    img.enabled = true;
+                }
+                else
+                {
+                    img.enabled = false;
                 }
             }
 
@@ -320,7 +285,5 @@ namespace Assets.Scripts.UI
             SetSprite(HUDIconImage);
             SetSprite(HUDIconImageFill);
         }
-
-
     }
 }

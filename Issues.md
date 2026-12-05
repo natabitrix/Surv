@@ -27,4 +27,5 @@ TODO
 подбор стрел без интерактива - просто пр инахождении рядом со стрелой
 
 
-
+CHECK
+SetPlayerId - В PlayerContorller и PlayerProgress

@@ -9,6 +9,9 @@ namespace Assets.Scripts.UI.Tooltip
     using UnityEngine.InputSystem;
     using System.Collections.Generic;
     using Assets.Scripts.Items;
+    using Assets.Scripts.Player;
+    using Assets.Scripts.InventorySystem;
+    using Unity.VisualScripting;
 
     /// <summary>
     /// A singleton manager that controls the lifecycle of a single tooltip instance.
@@ -25,6 +28,7 @@ namespace Assets.Scripts.UI.Tooltip
         [Tooltip("The UI Prefab for the tooltip itself.")]
         [SerializeField] private Tooltip tooltipPrefab;
         [SerializeField] private GameObject rootCanvas;
+        [SerializeField] private GameObject RootCanvasGO;
 
         [Header("Layout Settings")]
         [Tooltip("The maximum width the tooltip can have before its text starts wrapping.")]
@@ -66,6 +70,19 @@ namespace Assets.Scripts.UI.Tooltip
         private void Start()
         {
             // Failsafe to ensure a Canvas exists.
+            if (!rootCanvas)
+            {
+                if (RootCanvasGO.TryGetComponent<InventoryView>(out var view))
+                {
+                    var localPlayer = PlayerController.LocalPlayer;
+                    if (localPlayer == null) return;
+                    var inventoryManager = localPlayer.GetComponent<InventoryManager>();
+                    if (inventoryManager.View != null)
+                        rootCanvas = inventoryManager.View.TooltipRootCanvas;
+                }
+            }
+
+
             if (!rootCanvas)
             {
                 Debug.LogError("TooltipManager Error: No Canvas found in scene. Please add a Canvas.");
