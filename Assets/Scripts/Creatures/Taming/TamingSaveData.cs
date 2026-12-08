@@ -10,6 +10,11 @@ namespace Assets.Scripts.Creatures.Taming
         public string instanceId;
         public string creatureId;
 
+        // Владелец (для прирученных)
+        public string ownerPlayerId = "";
+        public string ownerTribeId = "";
+        public string customName = "";
+
         // Состояние
         public bool knockedOut;
         public bool tamed;
@@ -28,10 +33,6 @@ namespace Assets.Scripts.Creatures.Taming
         // Позиция/поворот
         public float posX, posY, posZ;
         public float rotX, rotY, rotZ, rotW;
-
-        // Владелец (для прирученных)
-        public string ownerPlayerId = "world";
-        public string customName = "";
 
         // === Команды прирученного ===
         public bool isFollowing;

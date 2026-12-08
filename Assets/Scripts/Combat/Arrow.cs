@@ -3,6 +3,7 @@ using Assets.Scripts.Creatures;
 using Assets.Scripts.Creatures.Components;
 using Assets.Scripts.Interactables;
 using Assets.Scripts.Items;
+using Assets.Scripts.Player;
 using Assets.Scripts.Utils;
 using UnityEngine;
 
@@ -34,18 +35,22 @@ namespace Assets.Scripts.Combat
         private float _damage;
         private float _torpor;
         private uint _ownerId;
+        private PlayerController _shooter;
         private bool _isFlying;
 
         private Collider[] _ignoredColliders;
         private int _spawnFrame;
 
         // === Запуск ===
-        public void Launch(Item arrowItem, float damage, float torpor, Vector3 direction, float speed, float gravityScale, uint ownerId = 0)
+        public void Launch(Item arrowItem, float damage, float torpor, Vector3 direction,
+                           float speed, float gravityScale, uint ownerId = 0,
+                           PlayerController shooter = null)
         {
             _arrowItem = arrowItem;
             _damage = damage;
             _torpor = torpor;
             _ownerId = ownerId;
+            _shooter = shooter;
             _spawnFrame = Time.frameCount;
 
             _rb.isKinematic = true;
@@ -94,6 +99,7 @@ namespace Assets.Scripts.Combat
 
             _isFlying = false;
             _ignoredColliders = null;
+            _shooter = null;
 
             if (_debugHits)
                 Debug.Log($"[Arrow.OnSpawn] {name} готов к использованию");
@@ -105,6 +111,7 @@ namespace Assets.Scripts.Combat
 
             _isFlying = false;
             _ignoredColliders = null;
+            _shooter = null;
 
             CancelInvoke();
 
@@ -204,10 +211,11 @@ namespace Assets.Scripts.Combat
             var creature = other.GetComponentInParent<Creature>();
             if (creature != null && creature.IsAlive())
             {
-                creature.TakeDamage(_damage, _torpor, null, other, point, CombatMember.Player);
-
+                creature.TakeDamage(_damage, _torpor, null, other, point, CombatMember.Player, _shooter);
+                
                 if (_debugHits)
-                    Debug.Log($"[Arrow.OnHit] Урон {_damage}, Torpor {_torpor} → {creature.name}, collider={other.name}");
+                    Debug.Log($"[Arrow.OnHit] Урон {_damage}, Torpor {_torpor} → {creature.name}, " +
+                              $"shooter={(_shooter != null ? _shooter.PlayerId : "NULL")}");
             }
 
             // Останавливаем физику

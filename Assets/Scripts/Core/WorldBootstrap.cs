@@ -104,6 +104,12 @@ namespace Assets.Scripts.Core
 
             if (!isMultiplayer)
             {
+                if (!LocalProfile.HasCharacter)
+                {
+                    Debug.LogError("[WorldBootstrap] Нет персонажа! Возврат в главное меню.");
+                    UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+                    yield break;
+                }
                 Debug.Log("[WorldBootstrap] Режим: Синглплеер. Спавн игрока вручную.");
                 SpawnLocalPlayerManual();
             }
@@ -182,7 +188,7 @@ namespace Assets.Scripts.Core
             {
                 // В сингле этот игрок всегда локальный
                 // БЫЛО: pc.SetPlayerId("player_single", true);
-                string id = LocalProfile.HasCharacter ? LocalProfile.CharacterId : "player_001";
+                string id = LocalProfile.HasCharacter ? LocalProfile.CharacterId : "player_single";
                 pc.SetPlayerId(id, true);
 
                 // Важно: отключаем сетевые компоненты, если они есть на префабе, чтобы не было ошибок

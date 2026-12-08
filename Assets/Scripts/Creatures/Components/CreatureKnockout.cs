@@ -7,6 +7,7 @@ using Assets.Scripts.Corpses;
 using Assets.Scripts.Creatures.Taming;
 using Assets.Scripts.UI;
 using Assets.Scripts.Core;
+using Assets.Scripts.Player;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -20,6 +21,15 @@ namespace Assets.Scripts.Creatures.Components
         private void Awake()
         {
             _creature = GetComponent<Creature>();
+            if (_creature == null)
+                Debug.LogError($"[CreatureKnockout] Нет Creature на {gameObject.name}!");
+        }
+
+        /// <summary>Идемпотентная инициализация. Вызывается из Awake и из Creature.EnsureSubsystemsInitialized.</summary>
+        public void Initialize(Creature creature)
+        {
+            if (_creature == creature && _creature != null) return;
+            _creature = creature;
             if (_creature == null)
                 Debug.LogError($"[CreatureKnockout] Нет Creature на {gameObject.name}!");
         }
@@ -54,16 +64,67 @@ namespace Assets.Scripts.Creatures.Components
             {
                 var chestInv = _creature.gameObject.AddComponent<ChestInventory>();
                 string key = $"TamingCorpse_{System.Guid.NewGuid().ToString().Substring(0, 8)}";
-                // ПРАВКА (Пункт 11b): размер из GameSettings вместо хардкода 100
-                //удалить: chestInv.Initialize(100, key);
                 chestInv.Initialize(SessionMode.CreatureInventorySize, key);
                 _creature.Interactable.SetInventory(chestInv);
             }
 
+            // === контекст навешиваем ВСЕГДА, а не только при создании ===
+            AttachTamingContext(_creature.Interactable.GetInventory() as ChestInventory);
+
             if (string.IsNullOrEmpty(_creature.TamingInstanceId))
             {
-                _creature.TamingInstanceId = TamingManager.Instance.RegisterCreature(_creature.gameObject, "player_001");
+                // Если оглушило существо — владельца НЕТ, его возьмёт первый, кто положит еду
+                _creature.ownerPlayerId = ResolveKnockoutOwner();
+                _creature.ownerTribeId = "";
+
+                _creature.TamingInstanceId =
+                    TamingManager.Instance.RegisterCreature(_creature.gameObject);
             }
+        }
+
+        private void AttachTamingContext(ChestInventory inv)
+        {
+            if (inv?.Data == null) return;
+
+            inv.Data.Context = new InventoryData.InventoryContext
+            {
+                creature = _creature,
+                actingPlayerId = () =>
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    return lp != null ? lp.PlayerId : null;
+                }
+            };
+        }
+
+        /// <summary>
+        /// Владелец при нокауте: игрок, нанёсший решающий торпор,
+        /// либо всадник/владелец оглушившего существа. Иначе "" (ничей).
+        /// </summary>
+        private string ResolveKnockoutOwner()
+        {
+            var combat = _creature.Combat;
+            if (combat == null) return "";
+
+            // 1. Прямой удар игрока
+            var pc = combat.LastAttackingPlayer;
+            if (pc != null && !string.IsNullOrEmpty(pc.PlayerId))
+                return pc.PlayerId;
+
+            // 2. Оглушило существо: берём всадника, иначе владельца прирученного
+            var attackerCreature = combat.LastAttacker;
+            if (attackerCreature != null)
+            {
+                var rider = attackerCreature.Riding != null ? attackerCreature.Riding.Rider : null;
+                if (rider != null && !string.IsNullOrEmpty(rider.PlayerId))
+                    return rider.PlayerId;
+
+                if (attackerCreature.tamed && attackerCreature.HasOwner)
+                    return attackerCreature.ownerPlayerId;
+            }
+
+            // 3. Оглушено диким существом или средой — ничей
+            return "";
         }
 
         public void KnockOutFromLoad()
@@ -87,10 +148,14 @@ namespace Assets.Scripts.Creatures.Components
             _creature.torpor = 0f;
             Debug.Log($"[{gameObject.name}] ВЫШЕЛ ИЗ НОКАУТА");
 
-            if (!_creature.tamed && !string.IsNullOrEmpty(_creature.TamingInstanceId) && TamingManager.Instance != null)
+            if (!_creature.tamed)
             {
-                TamingManager.Instance.UnregisterCreature(_creature.TamingInstanceId);
+                if (!string.IsNullOrEmpty(_creature.TamingInstanceId) && TamingManager.Instance != null)
+                    TamingManager.Instance.UnregisterCreature(_creature.TamingInstanceId);
+
                 _creature.TamingInstanceId = "";
+                _creature.ownerPlayerId = "";
+                _creature.ownerTribeId = "";
             }
 
             var ragdoll = _creature.GetComponent<RagdollController>();
@@ -127,14 +192,8 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature.TryGetComponent<Corpse>(out var corpse))
                 corpse.enabled = false;
 
-            // ПРАВКА (Пункт 11b-4): окно закрывается при ЛЮБОЙ смене состояния существа
-            // (приручился / проснулся диким). Игрок откроет заново по F.
-            // CloseForDestroyedSource, а не CloseInventory(): работает при LocalPlayer == null
-            // (выгрузка мира, смерть игрока) и не тронет окно, открытое на другом источнике.
-            // Закрытие ДО Destroy(inv) — иначе UI останется на мёртвых данных.
-            ChestUIManager.Instance?.CloseForDestroyedSource(_creature.Interactable);
 
-            //удалить: _creature.Interactable.CloseInventory();
+            ChestUIManager.Instance?.CloseForDestroyedSource(_creature.Interactable);
 
             // Стал диким — инвентарь удаляется ВМЕСТЕ с содержимым.
             // Ничего не выпадает, сумка не создаётся (решение по 11b-4).
@@ -147,12 +206,6 @@ namespace Assets.Scripts.Creatures.Components
                     _creature.Interactable.SetInventory(null);
                 }
             }
-
-            //удалить: if (!_creature.tamed && _creature.Interactable.GetInventory() != null)
-            //удалить: {
-            //удалить:     Destroy(_creature.Interactable.GetInventory());
-            //удалить:     _creature.Interactable.SetInventory(null);
-            //удалить: }
         }
 
         // ==========================================

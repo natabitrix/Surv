@@ -15,13 +15,17 @@ namespace Assets.Scripts.Creatures.Components
     {
         private Creature _creature;
 
-        private void Awake()
+        private void Awake() => Initialize(GetComponent<Creature>());
+
+        /// <summary>Идемпотентная инициализация. Вызывается из Awake и из Creature.EnsureSubsystemsInitialized.</summary>
+        public void Initialize(Creature creature)
         {
-            _creature = GetComponent<Creature>();
+            if (_creature == creature && _creature != null) return;
+            _creature = creature;
             if (_creature == null)
                 Debug.LogError($"[CreatureDeath] Нет Creature на {gameObject.name}!");
         }
-
+        
         // ==========================================
         // === СМЕРТЬ ===
         // ==========================================

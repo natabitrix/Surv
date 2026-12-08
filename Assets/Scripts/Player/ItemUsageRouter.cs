@@ -2,13 +2,14 @@ using Assets.Scripts.Core;
 using Assets.Scripts.Creatures;
 using Assets.Scripts.Creatures.Components;
 using Assets.Scripts.Creatures.Taming;
+using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
 using Assets.Scripts.Player;
 using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
 using UnityEngine;
 
-namespace Assets.Scripts.InventorySystem
+namespace Assets.Scripts.Player
 {
     /// <summary>
     /// Единая точка входа для "использовать предмет из слота".
@@ -156,7 +157,7 @@ namespace Assets.Scripts.InventorySystem
                 creature.AddTorpor(config.narcoticTorporAmount);
                 if (!string.IsNullOrEmpty(creature.TamingInstanceId))
                 {
-                    TamingManager.Instance?.UpdateSave(creature.TamingInstanceId, "player_001");
+                    TamingManager.Instance?.UpdateSave(creature.TamingInstanceId);
                 }
 
                 NotificationManager.Instance?.Show(

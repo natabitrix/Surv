@@ -504,7 +504,7 @@ namespace Assets.Scripts.InventorySystem
             if (ChestUIManager.Instance.CurrentSource is Creature creature
                 && !string.IsNullOrEmpty(creature.TamingInstanceId))
             {
-                TamingManager.Instance?.UpdateSave(creature.TamingInstanceId, Progress.PlayerId);
+                TamingManager.Instance?.UpdateSave(creature.TamingInstanceId);
             }
         }
 

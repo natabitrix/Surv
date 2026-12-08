@@ -60,7 +60,7 @@ namespace Assets.Scripts.Creatures.Taming
         /// <summary>
         /// Регистрирует нокаутнутое или прирученное существо.
         /// </summary>
-        public string RegisterCreature(GameObject creatureGO, string ownerPlayerId)
+        public string RegisterCreature(GameObject creatureGO)
         {
             var creature = creatureGO.GetComponent<Creature>();
             if (creature == null || creature.Data == null)
@@ -69,38 +69,25 @@ namespace Assets.Scripts.Creatures.Taming
                 return null;
             }
 
-            // Если владелец не указан, а существо приручено — это ошибка, но не блокируем регистрацию
-            if (string.IsNullOrEmpty(ownerPlayerId) && creature.tamed)
-            {
-                Debug.LogWarning($"[TamingManager] Прирученное существо {creature.creatureId} регистрируется без ownerPlayerId!");
-            }
-
             string instanceId = Guid.NewGuid().ToString();
-            // Обновляем ownerPlayerId в самом существе для актуальности
-            creature.ownerPlayerId = ownerPlayerId;
-
-            var saveData = BuildSaveData(instanceId, creature, ownerPlayerId);
-            SaveToDisk(saveData);
+            SaveToDisk(BuildSaveData(instanceId, creature));
             _loadedCreatures[instanceId] = creatureGO;
-
-            // Debug.Log($"[TamingManager] Registered: {instanceId} ({saveData.creatureId})");
             return instanceId;
         }
 
         /// <summary>
         /// Обновляет сохранение существа.
         /// </summary>
-        public void UpdateSave(string instanceId, string ownerPlayerId)
+        public void UpdateSave(string instanceId)
         {
             if (string.IsNullOrEmpty(instanceId)) return;
-            if (!_loadedCreatures.TryGetValue(instanceId, out var creatureGO)) return;
-            if (creatureGO == null) { _loadedCreatures.Remove(instanceId); return; }
+            if (!_loadedCreatures.TryGetValue(instanceId, out var go)) return;
+            if (go == null) { _loadedCreatures.Remove(instanceId); return; }
 
-            var creature = creatureGO.GetComponent<Creature>();
+            var creature = go.GetComponent<Creature>();
             if (creature == null) return;
 
-            var saveData = BuildSaveData(instanceId, creature, ownerPlayerId);
-            SaveToDisk(saveData);
+            SaveToDisk(BuildSaveData(instanceId, creature));
 
             // Debug.Log($"[TamingManager] Saved: progress={saveData.tamingProgress:F1}, " +
             //           $"torpor={saveData.torpor:F1}, food={saveData.food:F1}, " +
@@ -213,6 +200,16 @@ namespace Assets.Scripts.Creatures.Taming
                 return;
             }
 
+            // === НОВОЕ: инициализируем данные ДО восстановления статов,
+            // иначе Creature.Start() на следующем кадре затрёт health/food/stamina ===
+            if (!creature.EnsureDataInitialized())
+            {
+                Debug.LogError($"[TamingManager] Не удалось инициализировать '{data.creatureId}', файл удалён.");
+                File.Delete(GetSavePath(data.instanceId));
+                Destroy(go);
+                return;
+            }
+
             // Восстанавливаем состояние
             creature.torpor = data.torpor;
             creature.maxTorpor = data.maxTorpor;
@@ -220,6 +217,10 @@ namespace Assets.Scripts.Creatures.Taming
             creature.tamed = data.tamed;
             creature.knockedOut = data.knockedOut;
             creature.TamingInstanceId = data.instanceId;
+
+            // владелец
+            creature.ownerPlayerId = data.ownerPlayerId ?? "";
+            creature.ownerTribeId = data.ownerTribeId ?? "";
 
             creature.SetHealth(data.health);
             creature.SetFood(data.food);
@@ -242,6 +243,18 @@ namespace Assets.Scripts.Creatures.Taming
                 int size = data.inventoryData.slots?.Length ?? 100;
                 chestInv.Initialize(size, $"TamingCorpse_{data.instanceId}");
                 chestInv.Data.FromSerializable(data.inventoryData, itemDatabase.ItemLookup);
+
+                // === НОВОЕ: контекст ===
+                chestInv.Data.Context = new InventoryData.InventoryContext
+                {
+                    creature = creature,
+                    actingPlayerId = () =>
+                    {
+                        var lp = Assets.Scripts.Player.PlayerController.LocalPlayer;
+                        return lp != null ? lp.PlayerId : null;
+                    }
+                };
+
                 if (creature.Interactable == null)
                 {
                     Debug.LogError("[SpawnFromData] creature.Interactable is null");
@@ -269,12 +282,15 @@ namespace Assets.Scripts.Creatures.Taming
         // === УТИЛИТЫ ===
         // ==========================================
 
-        private TamingSaveData BuildSaveData(string instanceId, Creature creature, string ownerPlayerId)
+        private TamingSaveData BuildSaveData(string instanceId, Creature creature)
         {
             var data = new TamingSaveData
             {
                 instanceId = instanceId,
                 creatureId = creature.creatureId,
+
+                ownerPlayerId = creature.ownerPlayerId ?? "",
+                ownerTribeId = creature.ownerTribeId ?? "",
 
                 knockedOut = creature.knockedOut,
                 tamed = creature.tamed,
@@ -297,7 +313,7 @@ namespace Assets.Scripts.Creatures.Taming
                 rotZ = creature.transform.rotation.z,
                 rotW = creature.transform.rotation.w,
 
-                ownerPlayerId = ownerPlayerId,
+
                 savedAtTime = GameTime.Now,
                 despawnDuration = 0f,   // прирученные не деспавнятся
 
@@ -351,16 +367,58 @@ namespace Assets.Scripts.Creatures.Taming
                 if (go == null) { _loadedCreatures.Remove(id); continue; }
 
                 var creature = go.GetComponent<Creature>();
-                if (creature == null || creature == null) continue;
-
-                // Если существо мертво — не сохраняем (файл уже удалён в Die)
+                if (creature == null) continue;
                 if (creature.IsDead()) continue;
 
-                var data = BuildSaveData(id, creature, creature.ownerPlayerId);
+                var data = BuildSaveData(id, creature);
                 SaveToDisk(data);
             }
 
             // Debug.Log($"[TamingManager] SaveAll: {_loadedCreatures.Count} существ сохранено");
+        }
+
+        /// <summary>Все загруженные существа указанного владельца.</summary>
+        public List<GameObject> GetCreaturesByOwner(string ownerPlayerId)
+        {
+            var result = new List<GameObject>();
+            if (string.IsNullOrEmpty(ownerPlayerId)) return result;
+
+            foreach (var kv in _loadedCreatures)
+            {
+                if (kv.Value == null) continue;
+                var c = kv.Value.GetComponent<Creature>();
+                if (c != null && c.ownerPlayerId == ownerPlayerId) result.Add(kv.Value);
+            }
+            return result;
+        }
+
+        /// <summary>Освобождает существ владельца (при удалении персонажа / будущем decay).</summary>
+        public void ReleaseAllByOwner(string ownerPlayerId, bool makeWild)
+        {
+            foreach (var go in GetCreaturesByOwner(ownerPlayerId))
+            {
+                var c = go.GetComponent<Creature>();
+                if (c == null) continue;
+
+                if (makeWild && c.tamed)
+                {
+                    c.Unclaim();
+                }
+                else if (makeWild && c.knockedOut)
+                {
+                    // нокаутнутый: просто снимаем с учёта, он останется лежать ничьим
+                    if (!string.IsNullOrEmpty(c.TamingInstanceId))
+                        UnregisterCreature(c.TamingInstanceId);
+                    c.TamingInstanceId = "";
+                    c.ownerPlayerId = "";
+                    c.ownerTribeId = "";
+                }
+                else
+                {
+                    c.ownerPlayerId = "";
+                    UpdateSave(c.TamingInstanceId);
+                }
+            }
         }
 
         private void OnApplicationQuit()

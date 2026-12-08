@@ -3,6 +3,9 @@ using UnityEngine;
 using Assets.Scripts.UI.Notifications;
 using Assets.Scripts.Creatures.Taming;
 using Assets.Scripts.InventorySystem;
+using Assets.Scripts.UI;
+using Assets.Scripts.Core;
+using Assets.Scripts.Player;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -16,9 +19,13 @@ namespace Assets.Scripts.Creatures.Components
         private float _tamingSaveTimer = 0f;
         private const float TamingSaveInterval = 10f;
 
-        private void Awake()
+        private void Awake() => Initialize(GetComponent<Creature>());
+
+        /// <summary>Идемпотентная инициализация. Вызывается из Awake и из Creature.EnsureSubsystemsInitialized.</summary>
+        public void Initialize(Creature creature)
         {
-            _creature = GetComponent<Creature>();
+            if (_creature == creature && _creature != null) return;
+            _creature = creature;
             if (_creature == null)
                 Debug.LogError($"[CreatureTaming] Нет Creature на {gameObject.name}!");
         }
@@ -32,6 +39,15 @@ namespace Assets.Scripts.Creatures.Components
         {
             if (_creature == null) return;
             if (_creature.Data == null) return;
+
+            // === Гейт загрузочного экрана ===
+            // Работает ТОЛЬКО там, где есть локальный игрок с UI (сингл / хост).
+            // На выделенном сервере LocalPlayer == null → мир симулируется всегда,
+            // независимо от состояния LoadingScreenManager.
+            if (PlayerController.LocalPlayer != null &&
+                LoadingScreenManager.Instance != null &&
+                LoadingScreenManager.Instance.IsLoading)
+                return;
 
             // Food tick
             if (_creature.knockedOut || _creature.tamed)
@@ -63,7 +79,7 @@ namespace Assets.Scripts.Creatures.Components
                 if (_tamingSaveTimer >= TamingSaveInterval)
                 {
                     _tamingSaveTimer = 0f;
-                    TamingManager.Instance?.UpdateSave(_creature.TamingInstanceId, "player_001");
+                    SaveState();
                 }
             }
         }
@@ -90,6 +106,15 @@ namespace Assets.Scripts.Creatures.Components
             _creature.tamed = true;
             _creature.tamingProgress = 100f;
 
+            // === Страховка: прирученное существо не может быть ничьим ===
+            if (!_creature.HasOwner)
+            {
+                // Владелец должен был определиться при нокауте или при первом кормлении.
+                // Если пусто — это баг определения атакующего, логируем громко.
+                Debug.LogError($"[FinishTaming] {_creature.name}: приручение завершено БЕЗ владельца! " +
+                               $"Проверь передачу attackerPlayer в TakeDamage.");
+            }
+
             // Дефолтные команды
             _creature.isFollowing = true;
             _creature.isWandering = false;
@@ -100,16 +125,7 @@ namespace Assets.Scripts.Creatures.Components
             _creature.RecoverFromKnockout();
             _creature.SetCreatureLayer();
 
-            if (!string.IsNullOrEmpty(_creature.TamingInstanceId) && TamingManager.Instance != null)
-            {
-                // TamingManager.Instance.UpdateSave(_creature.TamingInstanceId, "player_001");
-                // ИСПРАВЛЕНО: используем реальный ID владельца
-                string ownerId = !string.IsNullOrEmpty(_creature.ownerPlayerId)
-                    ? _creature.ownerPlayerId
-                    : "world";
-
-                TamingManager.Instance.UpdateSave(_creature.TamingInstanceId, ownerId);
-            }
+            SaveState();
 
             if (_creature.TryGetComponent<Interactables.RadialMenu>(out var menu))
                 menu.enabled = true;
@@ -128,6 +144,8 @@ namespace Assets.Scripts.Creatures.Components
             if (!_creature.tamed) return;
 
             _creature.tamed = false;
+            _creature.ownerPlayerId = "";
+            _creature.ownerTribeId = "";
             _creature.isFollowing = false;
             _creature.isWandering = false;
             _creature.isMating = false;
@@ -243,15 +261,82 @@ namespace Assets.Scripts.Creatures.Components
                             Debug.Log($"[{_creature.gameObject.name}] Съел {eaten.itemName}, food: {_creature.food:F1}, progress: {_creature.tamingProgress:F1}%");
                     }
 
-                    if (!string.IsNullOrEmpty(_creature.TamingInstanceId))
-                    {
-                        TamingManager.Instance?.UpdateSave(_creature.TamingInstanceId, "player_001");
-                    }
+                    SaveState();
 
                     return true;
                 }
             }
             return false;
         }
+
+        /// <summary>
+        /// Вызывается, когда игрок КЛАДЁТ подходящую еду в инвентарь нокаутнутого существа.
+        /// true = можно класть, false = отказать (PvE-защита чужого приручения).
+        /// </summary>
+        public bool OnFoodOffered(string playerId)
+        {
+            if (_creature.tamed || !_creature.knockedOut) return true;
+            if (string.IsNullOrEmpty(playerId)) return false;
+
+            // 1. Владельца нет (оглушено существом / средой) — занимаем
+            if (!_creature.HasOwner)
+            {
+                SetOwner(playerId, resetProgress: false);
+                return true;
+            }
+
+            // 2. Уже наш владелец
+            if (_creature.ownerPlayerId == playerId) return true;
+
+            // 3. Один трайб — помогаем, владелец не меняется
+            if (SameGroup(_creature.ownerPlayerId, playerId)) return true;
+
+            // 4. Чужой. Перехват разрешён?
+            if (!AllowTameSteal) return false;
+
+            SetOwner(playerId, resetProgress: true);   // как в ARK: прогресс обнуляется
+            return true;
+        }
+
+        private void SetOwner(string playerId, bool resetProgress)
+        {
+            _creature.ownerPlayerId = playerId;
+            _creature.ownerTribeId = ResolveTribeId(playerId);   // пока всегда ""
+
+            if (resetProgress)
+            {
+                _creature.tamingProgress = 0f;
+                NotificationManager.Instance?.ShowTopNote(
+                    NotificationType.TameComplete,
+                    $"{_creature.GetDisplayName()}: приручение перехвачено",
+                    playSound: false);
+            }
+
+            SaveState();
+        }
+
+        /// <summary>Один трайб? При отсутствии трайбов сравниваем самих игроков.</summary>
+        private bool SameGroup(string ownerA, string playerB)
+        {
+            string tribeA = _creature.ownerTribeId;
+            string tribeB = ResolveTribeId(playerB);
+
+            if (!string.IsNullOrEmpty(tribeA) && !string.IsNullOrEmpty(tribeB))
+                return tribeA == tribeB;
+
+            return ownerA == playerB;   // трайбов нет → «группа» = сам игрок
+        }
+
+        private string ResolveTribeId(string playerId) => "";   // заглушка до системы трайбов
+
+        private bool AllowTameSteal => true;   // потом из GameSettings (PvP/PvE)
+
+        private void SaveState()
+        {
+            if (!string.IsNullOrEmpty(_creature.TamingInstanceId))
+                TamingManager.Instance?.UpdateSave(_creature.TamingInstanceId);
+        }
+
+
     }
 }

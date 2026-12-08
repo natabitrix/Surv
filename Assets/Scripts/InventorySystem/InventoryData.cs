@@ -2,9 +2,11 @@
 using System.Collections.Generic;
 using Assets.Scripts.Core;
 using Assets.Scripts.Crafting;
+using Assets.Scripts.Creatures;
 using Assets.Scripts.Items;
 using Assets.Scripts.Player;
 using Assets.Scripts.UI;
+using Assets.Scripts.UI.Notifications;
 using UnityEngine;
 
 namespace Assets.Scripts.InventorySystem
@@ -15,6 +17,21 @@ namespace Assets.Scripts.InventorySystem
         public int size;
         public event System.Action OnInventoryChanged;
         public List<InventorySlot> slots;
+
+
+        /// <summary>
+        /// Кто владеет этим инвентарём и кто им сейчас пользуется.
+        /// Нужен для проверки права класть еду в нокаутнутое существо.
+        /// Для инвентарей игрока/сундука остаётся null — хук не срабатывает.
+        /// </summary>
+        public class InventoryContext
+        {
+            public Creature creature;          // чей инвентарь (нокаутнутое существо)
+            public System.Func<string> actingPlayerId;   // кто кладёт (LocalPlayer.PlayerId)
+        }
+
+        public InventoryContext Context { get; set; }
+
 
         public InventoryData(int size)
         {
@@ -54,6 +71,23 @@ namespace Assets.Scripts.InventorySystem
         {
             if (item == null || amount <= 0) return 0;
 
+            // === ХУК ПРИРУЧЕНИЯ ===
+            // Кладём подходящую еду в нокаутнутое существо → ставим/перехватываем владельца.
+            if (Context?.creature != null)
+            {
+                var creature = Context.creature;
+                if (creature.knockedOut && !creature.tamed && IsTamingFood(creature, item))
+                {
+                    string actorId = Context.actingPlayerId?.Invoke();
+                    if (string.IsNullOrEmpty(actorId) || !creature.OnTamingFoodOffered(actorId))
+                    {
+                        NotificationManager.Instance?.Show(
+                            "Это существо приручает другой игрок", null);
+                        return 0;
+                    }
+                }
+            }
+
             int remaining = amount;
 
             // 1. Дособираем в существующие стаки
@@ -77,20 +111,29 @@ namespace Assets.Scripts.InventorySystem
                     int add = Mathf.Min(item.maxStack, remaining);
                     slots[i].item = item;
                     slots[i].count = add;
-
-                    // Если durability == -2f, берем из item (новое), иначе берем переданное (существующее)
-                    slots[i].currentDurability = (durability == -2f) ? (item.hasDurability ? item.maxDurability : -1f) : durability;
+                    slots[i].currentDurability = (durability == -2f)
+                        ? (item.hasDurability ? item.maxDurability : -1f)
+                        : durability;
                     remaining -= add;
                 }
             }
 
             int added = amount - remaining;
-            if (added > 0)
-            {
-                NotifyChanged();
-            }
+            if (added > 0) NotifyChanged();
 
             return added;
+        }
+
+        /// <summary>Является ли предмет предпочтительной едой для приручения этого существа.</summary>
+        private static bool IsTamingFood(Creature creature, Item item)
+        {
+            var prefs = creature.Data?.tamingFoodPreferences;
+            if (prefs == null || item == null) return false;
+
+            for (int i = 0; i < prefs.Length; i++)
+                if (prefs[i].food == item) return true;
+
+            return false;
         }
 
 

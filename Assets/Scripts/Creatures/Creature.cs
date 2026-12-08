@@ -52,8 +52,12 @@ namespace Assets.Scripts.Creatures
         [Tooltip("ID существа в базе (например, 'Robot_Mike')")]
         public string creatureId;
 
-        [Tooltip("ID владельца")]
-        public string ownerPlayerId;
+        [Header("Ownership")]
+        [Tooltip("В нокауте — кто ведёт приручение. У прирученного — владелец. Пусто = ничей.")]
+        public string ownerPlayerId = "";
+
+        [Tooltip("Трайб владельца. Пока всегда пусто — задел на систему трайбов.")]
+        public string ownerTribeId = "";
 
         [Header("Taming Stats")]
         public float torpor = 0f;
@@ -79,7 +83,6 @@ namespace Assets.Scripts.Creatures
         public bool isMating = false;
         public TamedBehavior tamedBehavior = TamedBehavior.Neutral;
         public FollowDistance tamedFollowDistance = FollowDistance.Medium;
-
 
         [Header("Corpse Drag Target")]
         public Rigidbody CorpseDragRigidbody;
@@ -335,6 +338,9 @@ namespace Assets.Scripts.Creatures
             var menu = gameObject.AddComponent<RadialMenu>();
             menu.enabled = false;
 
+            // В конце Awake(), после добавления Corpse/RadialMenu:
+            EnsureSubsystemsInitialized();
+
             // Если нет сети — отключаем сетевые компоненты
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
             {
@@ -351,58 +357,19 @@ namespace Assets.Scripts.Creatures
 
         }
 
-        /// <summary>
-        /// ждём GameAssets и грузим данные существа.
-        /// Awake не может ждать — порядок Awake между объектами не гарантирован.
-        /// </summary>
         private IEnumerator Start()
         {
             float waitTimer = 0f;
-            while (GameAssets.Instance == null)
+            while (!EnsureDataInitialized())
             {
                 waitTimer += Time.unscaledDeltaTime;
                 if (waitTimer > 5f)
                 {
-                    Debug.LogError("[Creature] GameAssets.Instance не появился за 5 секунд!");
+                    Debug.LogError($"[Creature] Не удалось инициализировать {gameObject.name} за 5 секунд!");
                     yield break;
                 }
                 yield return null;
             }
-
-            var assets = GameAssets.Instance;
-            _creatureDatabase = assets.CreatureDatabase;
-
-            if (_creatureDatabase == null)
-            {
-                Debug.LogError($"[Creature] _creatureDatabase не назначена на {gameObject.name}!");
-                yield break;
-            }
-
-            if (string.IsNullOrEmpty(creatureId))
-            {
-                Debug.LogError($"[Creature] creatureId не задан на {gameObject.name}!");
-                yield break;
-            }
-
-            _config = assets.CreatureGlobalConfig;
-
-            _data = _creatureDatabase.GetCreature(creatureId);
-            if (_data == null)
-            {
-                Debug.LogError($"[Creature] Существо '{creatureId}' не найдено в базе!");
-                yield break;
-            }
-
-            // Инициализация звуков (требует _data)
-            _audio.Initialize(_data);
-
-            // Статы
-            maxHealth = _data.baseStats.maxHealth;
-            health = maxHealth;
-            maxStamina = _data.baseStats.maxStamina;
-            stamina = maxStamina;
-            maxFood = _data.baseStats.maxFood;
-            food = maxFood;
         }
 
         void Update()
@@ -421,7 +388,7 @@ namespace Assets.Scripts.Creatures
             UpdatePlayerTarget();
 
             if (!IsAlive()) return;
-            if (IsSinglePlayerLoading()) return;
+            if (IsLocalLoadingScreenBlocking()) return;
             if (DieManually) Die();
 
             // === Torpor: убывает всегда, даже в нокауте ===
@@ -485,6 +452,101 @@ namespace Assets.Scripts.Creatures
 
         }
 
+
+        /// <summary>Ключ «своей группы»: трайб, а при его отсутствии — сам игрок.</summary>
+        public string OwnerGroupKey =>
+            !string.IsNullOrEmpty(ownerTribeId) ? ownerTribeId : ownerPlayerId;
+
+        public bool HasOwner => !string.IsNullOrEmpty(ownerPlayerId);
+
+        /// <summary>Принадлежит ли локальному игроку (для UI и команд).</summary>
+        public bool IsOwnedByLocalPlayer()
+        {
+            var lp = PlayerController.LocalPlayer;
+            return lp != null && HasOwner && ownerPlayerId == lp.PlayerId;
+        }
+
+        private bool _dataInitialized = false;
+
+        /// <summary>
+        /// Загружает данные существа и выставляет базовые статы.
+        /// Идемпотентно. Вызывается из Start() и из TamingManager.SpawnFromData(),
+        /// чтобы восстановление сейва не затиралось инициализацией на следующем кадре.
+        /// </summary>
+        public bool EnsureDataInitialized()
+        {
+            if (_dataInitialized) return true;
+
+            EnsureSubsystemsInitialized();
+
+            var assets = GameAssets.Instance;
+            if (assets == null) return false;
+
+            _creatureDatabase = assets.CreatureDatabase;
+            if (_creatureDatabase == null)
+            {
+                Debug.LogError($"[Creature] _creatureDatabase не назначена на {gameObject.name}!");
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(creatureId))
+            {
+                Debug.LogError($"[Creature] creatureId не задан на {gameObject.name}!");
+                return false;
+            }
+
+            _config = assets.CreatureGlobalConfig;
+            _data = _creatureDatabase.GetCreature(creatureId);
+            if (_data == null)
+            {
+                Debug.LogError($"[Creature] Существо '{creatureId}' не найдено в базе!");
+                return false;
+            }
+
+            _audio.Initialize(_data);
+
+            maxHealth = _data.baseStats.maxHealth;
+            health = maxHealth;
+            maxStamina = _data.baseStats.maxStamina;
+            stamina = maxStamina;
+            maxFood = _data.baseStats.maxFood;
+            food = maxFood;
+
+            // maxTorpor из базы, если ещё не задан извне (сейв перезапишет после)
+            if (maxTorpor <= 0f) maxTorpor = _data.baseStats.maxTorpor;
+
+            _dataInitialized = true;
+            return true;
+        }
+
+        private bool _subsystemsInitialized = false;
+
+        /// <summary>
+        /// Гарантирует, что все подсистемы знают своё существо.
+        /// Нужно потому, что AddComponent НЕ вызывает Awake сразу на объекте,
+        /// который ещё не активирован (Instantiate из TamingManager).
+        /// Идемпотентно: повторный Awake子系统 ничего не сломает.
+        /// </summary>
+        public void EnsureSubsystemsInitialized()
+        {
+            if (_subsystemsInitialized) return;
+            _subsystemsInitialized = true;
+
+            _audio.Initialize(this);
+            _combat?.Initialize(this);
+            _death?.Initialize(this);
+            _knockout?.Initialize(this);
+            _taming?.Initialize(this);
+            _commands?.Initialize(this);
+            _wildAI?.Initialize(this);
+            _tamedAI?.Initialize(this);
+            _riding?.Initialize(this);
+            _interactable?.Initialize(this);
+        }
+
+        // === ПРИРУЧЕНИЕ ===
+        public bool OnTamingFoodOffered(string playerId) => _taming != null && _taming.OnFoodOffered(playerId);
+
         // Вместо простого _playerTransform = LocalPlayer.transform;
         private void UpdatePlayerTarget()
         {
@@ -530,21 +592,27 @@ namespace Assets.Scripts.Creatures
             return 1f;
         }
 
-        private bool IsSinglePlayerLoading()
+        /// <summary>
+        /// Мир стоит на загрузочном экране только там, где есть локальный игрок.
+        /// Выделенный сервер грузится/симулируется непрерывно.
+        /// </summary>
+        private bool IsLocalLoadingScreenBlocking()
         {
-            return !SessionMode.IsMultiplayer && LoadingScreenManager.Instance.IsLoading;
+            return PlayerController.LocalPlayer != null
+                && LoadingScreenManager.Instance != null
+                && LoadingScreenManager.Instance.IsLoading;
         }
 
         // ==========================================
         // === УРОН ===
         // ==========================================
 
-        public void TakeDamage(float damage, float torporAmount, PlayerInteraction pi, Collider hit, Vector3? point, CombatMember attacker)
+        public void TakeDamage(float damage, float torporAmount, PlayerInteraction pi, Collider hit,
+                               Vector3? point, CombatMember attacker, PlayerController attackerPlayer = null)
         {
             if (_combat == null) return;
-            _combat.TakeDamage(damage, torporAmount, pi, hit, point, attacker);
+            _combat.TakeDamage(damage, torporAmount, pi, hit, point, attacker, attackerPlayer);
         }
-
         // ==========================================
         // === НОКАУТ ===
         // ==========================================
@@ -610,6 +678,7 @@ namespace Assets.Scripts.Creatures
             animator.SetFloat(animIDSpeed, currentSpeed);
             animator.SetBool(animIDIsMoving, currentSpeed > 0.1f);
         }
+
 
 
 

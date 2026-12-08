@@ -102,7 +102,8 @@ namespace Assets.Scripts.Player
                 direction: direction,
                 speed: bow.projectileSpeed,
                 gravityScale: bow.projectileGravityScale,
-                ownerId: ownerId
+                ownerId: ownerId,
+                shooter: GetComponent<PlayerController>()
             );
         }
 

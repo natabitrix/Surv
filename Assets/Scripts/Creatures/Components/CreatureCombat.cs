@@ -40,7 +40,9 @@ namespace Assets.Scripts.Creatures.Components
 
         // === Память об атакующем ===
         private Creature _lastAttacker;
+        private PlayerController _lastAttackingPlayer;
         private float _lastAttackedTime = -999f;
+        private float _lastPlayerAttackTime = -999f;
         private const float ATTACKER_MEMORY_DURATION = 15f;
 
         // === Константы ===
@@ -61,6 +63,17 @@ namespace Assets.Scripts.Creatures.Components
             }
         }
 
+        /// <summary>Последний игрок, нанёсший урон/торпор (с таймаутом памяти).</summary>
+        public PlayerController LastAttackingPlayer
+        {
+            get
+            {
+                if (_lastAttackingPlayer == null) return null;
+                if (Time.time - _lastPlayerAttackTime > ATTACKER_MEMORY_DURATION) return null;
+                return _lastAttackingPlayer;
+            }
+        }
+
         public Creature CurrentAttackTarget => _currentAttackTarget;
         public bool IsAttackingPlayer => _isAttackingPlayer;
         public Transform WildTargetTransform => _wildTargetTransform;
@@ -75,12 +88,15 @@ namespace Assets.Scripts.Creatures.Components
         // === AWARE ===
         // ==========================================
 
-        private void Awake()
+        private void Awake() => Initialize(GetComponent<Creature>());
+
+        /// <summary>Идемпотентная инициализация. Вызывается из Awake и из Creature.EnsureSubsystemsInitialized.</summary>
+        public void Initialize(Creature creature)
         {
-            _creature = GetComponent<Creature>();
+            if (_creature == creature && _creature != null) return;
+            _creature = creature;
             if (_creature == null)
                 Debug.LogError($"[CreatureCombat] Нет Creature на {gameObject.name}!");
-
         }
 
         // ==========================================
@@ -89,7 +105,8 @@ namespace Assets.Scripts.Creatures.Components
 
         public void TakeDamage(float damage, float torporAmount, PlayerInteraction playerInteraction,
                                 Collider hitCollider = null, Vector3? hitPoint = null,
-                                CombatMember attacker = CombatMember.Wild)
+                                CombatMember attacker = CombatMember.Wild,
+                                PlayerController attackerPlayer = null)
         {
             if (_creature == null) return;
             if (!_creature.IsAlive()) return;
@@ -100,6 +117,9 @@ namespace Assets.Scripts.Creatures.Components
 
             float multiplier = _creature.GetDamageMultiplier(col);
             float finalDamage = damage * multiplier;
+
+            if (finalDamage > 0f || torporAmount > 0f)
+                RememberAttackingPlayer(playerInteraction, attacker, attackerPlayer);
 
             _creature.ReduceHealth(finalDamage);
 
@@ -159,6 +179,12 @@ namespace Assets.Scripts.Creatures.Components
             _lastAttackedTime = -999f;
         }
 
+        public void ClearLastAttackingPlayer()
+        {
+            _lastAttackingPlayer = null;
+            _lastPlayerAttackTime = -999f;
+        }
+
         // ==========================================
         // === АТАКА ===
         // ==========================================
@@ -203,6 +229,9 @@ namespace Assets.Scripts.Creatures.Components
                     var targetCreature = hit.GetComponentInParent<Creature>();
                     if (targetCreature != null && targetCreature != _creature)
                     {
+                        // жертва запоминает атакующее существо (и его всадника)
+                        targetCreature.Combat?.NotifyAttackedBy(_creature);
+
                         targetCreature.TakeDamage(_creature.TamedAttackDamage, 0f, null, null, null, CombatMember.Mounted);
                         break;
                     }
@@ -533,5 +562,36 @@ namespace Assets.Scripts.Creatures.Components
 
             Invoke(nameof(ResetAttackState), _creature.RideAttackCooldown);
         }
+
+        /// <summary>
+        /// Запоминает игрока-атакующего. Источник — PlayerInteraction (клиент),
+        /// либо тип атаки Mounted/Tamed (ищем всадника на атакующем существе).
+        /// </summary>
+        private void RememberAttackingPlayer(
+            PlayerInteraction pi,
+            CombatMember attackerType,
+            PlayerController explicitAttacker = null)
+        {
+            // 0. Явно переданный стрелок — самый надёжный источник (снаряды, дротики, пули)
+            PlayerController pc = explicitAttacker;
+
+            // 1. Прямая атака игрока: PlayerInteraction живёт на игроке
+            if (pc == null && pi != null)
+                pc = pi.GetComponent<PlayerController>();
+
+            // 2. Атака существом: берём всадника (для Mounted/Tamed)
+            if (pc == null && _lastAttacker != null)
+            {
+                var rider = _lastAttacker.Riding != null ? _lastAttacker.Riding.Rider : null;
+                if (rider != null) pc = rider;
+            }
+
+            if (pc == null || string.IsNullOrEmpty(pc.PlayerId)) return;
+
+            _lastAttackingPlayer = pc;
+            _lastPlayerAttackTime = Time.time;
+        }
+
+
     }
 }

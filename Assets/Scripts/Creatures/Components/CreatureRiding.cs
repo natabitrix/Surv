@@ -29,12 +29,18 @@ namespace Assets.Scripts.Creatures.Components
         public bool IsLocallyRidden =>
             _isRidden && _rider != null && _rider == PlayerController.LocalPlayer;
 
-        private void Awake()
-        {
-            _creature = GetComponent<Creature>();
+        private void Awake() => Initialize(GetComponent<Creature>());
 
+        /// <summary>Идемпотентная инициализация. Вызывается из Awake и из Creature.EnsureSubsystemsInitialized.</summary>
+        public void Initialize(Creature creature)
+        {
+            if (_creature == creature && _creature != null) return;
+            _creature = creature;
             if (_creature == null)
+            {
                 Debug.LogError($"[CreatureRiding] Нет Creature на {gameObject.name}!");
+                return;
+            }
 
             _riderAttachPoint = _creature.CreatureRidingRiderAttachPoint;
             _dismountOffset = _creature.CreatureRidingDismountOffset;

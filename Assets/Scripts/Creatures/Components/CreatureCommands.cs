@@ -12,13 +12,17 @@ namespace Assets.Scripts.Creatures.Components
     {
         private Creature _creature;
 
-        private void Awake()
+        private void Awake() => Initialize(GetComponent<Creature>());
+
+        /// <summary>Идемпотентная инициализация. Вызывается из Awake и из Creature.EnsureSubsystemsInitialized.</summary>
+        public void Initialize(Creature creature)
         {
-            _creature = GetComponent<Creature>();
+            if (_creature == creature && _creature != null) return;
+            _creature = creature;
             if (_creature == null)
                 Debug.LogError($"[CreatureCommands] Нет Creature на {gameObject.name}!");
         }
-
+        
         // ==========================================
         // === КОМАНДЫ ===
         // ==========================================
@@ -144,7 +148,7 @@ namespace Assets.Scripts.Creatures.Components
                 !string.IsNullOrEmpty(_creature.TamingInstanceId) &&
                 TamingManager.Instance != null)
             {
-                TamingManager.Instance.UpdateSave(_creature.TamingInstanceId, "player_001");
+                TamingManager.Instance.UpdateSave(_creature.TamingInstanceId);
             }
         }
 
@@ -179,7 +183,7 @@ namespace Assets.Scripts.Creatures.Components
                 !string.IsNullOrEmpty(_creature.TamingInstanceId) &&
                 TamingManager.Instance != null)
             {
-                TamingManager.Instance.UpdateSave(_creature.TamingInstanceId, "player_001");
+                TamingManager.Instance.UpdateSave(_creature.TamingInstanceId);
             }
         }
 
