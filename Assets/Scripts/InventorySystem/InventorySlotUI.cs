@@ -77,11 +77,21 @@ namespace Assets.Scripts.InventorySystem
             hotbarUI = null;
             chestUI = null;
             _inventoryManager = ui.InventoryManager;
-            if (_inventoryManager != null)
+            // if (_inventoryManager != null)
+            // {
+            //     _inputHandler = _inventoryManager.InputHandler;
+            //     _itemUsageRouter = _inventoryManager.ItemUsageRouter;
+            //     _progress = _inventoryManager.Progress;
+            // }
+            var localPlayer = PlayerController.LocalPlayer;
+            if (localPlayer == null)
+                Debug.LogError("[InventorySlotUI.Setup] Не удалось получить PlayerController!");
+
+            if (localPlayer != null)
             {
-                _inputHandler = _inventoryManager.InputHandler;
-                _itemUsageRouter = _inventoryManager.ItemUsageRouter;
-                _progress = _inventoryManager.Progress;
+                _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
+                _itemUsageRouter = localPlayer.GetComponent<ItemUsageRouter>();
+                _progress = localPlayer.GetComponent<PlayerProgress>();
             }
         }
 
@@ -93,11 +103,21 @@ namespace Assets.Scripts.InventorySystem
             inventoryUI = null;
             chestUI = null;
             _inventoryManager = ui.InventoryManager;
-            if (_inventoryManager != null)
+            // if (_inventoryManager != null)
+            // {
+            //     _inputHandler = _inventoryManager.InputHandler;
+            //     _itemUsageRouter = _inventoryManager.ItemUsageRouter;
+            //     _progress = _inventoryManager.Progress;
+            // }
+            var localPlayer = PlayerController.LocalPlayer;
+            if (localPlayer == null)
+                Debug.LogError("[InventorySlotUI.SetupHotbar] Не удалось получить PlayerController!");
+
+            if (localPlayer != null)
             {
-                _inputHandler = _inventoryManager.InputHandler;
-                _itemUsageRouter = _inventoryManager.ItemUsageRouter;
-                _progress = _inventoryManager.Progress;
+                _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
+                _itemUsageRouter = localPlayer.GetComponent<ItemUsageRouter>();
+                _progress = localPlayer.GetComponent<PlayerProgress>();
             }
         }
 
@@ -109,11 +129,21 @@ namespace Assets.Scripts.InventorySystem
             inventoryUI = null;
             hotbarUI = null;
             _inventoryManager = ui.InventoryManager;
-            if (_inventoryManager != null)
+            // if (_inventoryManager != null)
+            // {
+            //     _inputHandler = _inventoryManager.InputHandler;
+            //     _itemUsageRouter = _inventoryManager.ItemUsageRouter;
+            //     _progress = _inventoryManager.Progress;
+            // }
+            var localPlayer = PlayerController.LocalPlayer;
+            if (localPlayer == null)
+                Debug.LogError("[InventorySlotUI.SetupChest] Не удалось получить PlayerController!");
+
+            if (localPlayer != null)
             {
-                _inputHandler = _inventoryManager.InputHandler;
-                _itemUsageRouter = _inventoryManager.ItemUsageRouter;
-                _progress = _inventoryManager.Progress;
+                _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
+                _itemUsageRouter = localPlayer.GetComponent<ItemUsageRouter>();
+                _progress = localPlayer.GetComponent<PlayerProgress>();
             }
         }
 
@@ -147,26 +177,26 @@ namespace Assets.Scripts.InventorySystem
         
         private void EnsureReferences()
         {
-            if (_inventoryManager == null)
-            {
-                if (inventoryUI != null) _inventoryManager = inventoryUI.InventoryManager;
-                if (_inventoryManager == null && hotbarUI != null) _inventoryManager = hotbarUI.InventoryManager;
-                if (_inventoryManager == null && chestUI != null) _inventoryManager = chestUI.InventoryManager;
+            // if (_inventoryManager == null)
+            // {
+            //     if (inventoryUI != null) _inventoryManager = inventoryUI.InventoryManager;
+            //     if (_inventoryManager == null && hotbarUI != null) _inventoryManager = hotbarUI.InventoryManager;
+            //     if (_inventoryManager == null && chestUI != null) _inventoryManager = chestUI.InventoryManager;
 
-                if (_inventoryManager == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _inventoryManager = lp.GetComponent<InventoryManager>();
-                }
-            }
+            //     if (_inventoryManager == null)
+            //     {
+            //         var lp = PlayerController.LocalPlayer;
+            //         if (lp != null) _inventoryManager = lp.GetComponent<InventoryManager>();
+            //     }
+            // }
 
-            if (_inventoryManager != null)
-            {
-                // Благодаря ленивым геттерам эти вызовы всегда актуальны
-                if (_inputHandler == null) _inputHandler = _inventoryManager.InputHandler;
-                if (_itemUsageRouter == null) _itemUsageRouter = _inventoryManager.ItemUsageRouter;
-                if (_progress == null) _progress = _inventoryManager.Progress;
-            }
+            // if (_inventoryManager != null)
+            // {
+            //     // Благодаря ленивым геттерам эти вызовы всегда актуальны
+            //     if (_inputHandler == null) _inputHandler = _inventoryManager.InputHandler;
+            //     if (_itemUsageRouter == null) _itemUsageRouter = _inventoryManager.ItemUsageRouter;
+            //     if (_progress == null) _progress = _inventoryManager.Progress;
+            // }
         }
 
         // Получаем слот безопасно

@@ -35,6 +35,23 @@ namespace Assets.Scripts.Player
         private CameraMode _modeBeforeSelfie = CameraMode.ThirdPerson;
         private PlayerInputHandler _input;
 
+        public CinemachineCamera ActiveVcam
+        {
+            get
+            {
+                switch (_currentMode)
+                {
+                    case CameraMode.FirstPerson: return _firstPersonVcam;
+                    case CameraMode.Selfie: return _selfieVcam;
+                    default: return _thirdPersonVcam;
+                }
+            }
+        }
+
+        // Позиция и направление взгляда активной камеры
+        public Vector3 AimPosition => ActiveVcam.transform.position;
+        public Vector3 AimForward => ActiveVcam.transform.forward;
+
         private void Start()
         {
             _input = GetComponent<PlayerInputHandler>();

@@ -115,7 +115,7 @@ namespace Assets.Scripts.InventorySystem
                 }
             }
 
-            Debug.Log("RemoveItemFromSlot");
+            // Debug.Log("RemoveItemFromSlot");
         }
 
         //overload: Выбрасывает указанное кол-во из слота

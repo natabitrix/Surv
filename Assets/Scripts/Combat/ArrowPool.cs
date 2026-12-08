@@ -17,7 +17,13 @@ namespace Assets.Scripts.Combat
 
         private void Awake()
         {
-            if (Instance != null) { Destroy(gameObject); return; }
+            if (Instance != null) { 
+                
+                Destroy(gameObject); 
+                Debug.LogWarning($"CombatAudioManager Destroyed!");
+                return; 
+            
+            }
             Instance = this;
 
             if (_arrowPrefab == null)

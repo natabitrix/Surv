@@ -6,8 +6,6 @@ namespace Assets.Scripts.UI
 {
     public class CloseOnOutsideClick : MonoBehaviour, IPointerClickHandler
     {
-        public ContextMenuManager contextMenu;
-
         bool IsChildOf(GameObject child, GameObject parent)
         {
             while (child != null)
@@ -18,12 +16,11 @@ namespace Assets.Scripts.UI
             return false;
         }
 
-
         public void OnPointerClick(PointerEventData eventData)
         {
-            if (contextMenu == null || !contextMenu.contextMenuCanvas.gameObject.activeSelf)
+            if (ContextMenuManager.Instance == null)
             {
-                Debug.LogError("[CloseOnOutsideClick] OnPointerClick contextMenu is null!");
+                Debug.LogError("[CloseOnOutsideClick] OnPointerClick contextMenuManager is null!");
                 return;
 
             }
@@ -32,15 +29,10 @@ namespace Assets.Scripts.UI
             GameObject clickedObject = eventData.pointerCurrentRaycast.gameObject;
 
             // Если кликнули вне меню — закрыть
-            if (clickedObject == null || !IsChildOf(clickedObject, contextMenu.contentPanel.gameObject))
+            if (clickedObject == null || !IsChildOf(clickedObject, ContextMenuManager.Instance.ContextMenuContentPanel))
             {
-                contextMenu.Hide();
+                ContextMenuManager.Instance.Hide();
             }
         }
-
-
-
-
-
     }
 }

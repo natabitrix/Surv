@@ -1,5 +1,6 @@
 // Assets/Scripts/Building/PlayerBuildMode.cs
 using System;
+using System.Collections;
 using System.Net.Http.Headers;
 using Assets.Scripts.Core;
 using Assets.Scripts.Interactables;
@@ -71,17 +72,36 @@ namespace Assets.Scripts.Player
 
         void Awake()
         {
-            _inputHandler = GetComponent<PlayerInputHandler>();
+            // _inputHandler = GetComponent<PlayerInputHandler>();
+            // if (_inputHandler == null)
+            //     Debug.LogError($"PlayerBuildMode is missing on {gameObject.name}!", this);
+
+            // _inventoryManager = FindAnyObjectByType<InventoryManager>();
+            // if (_inventoryManager == null)
+            // {
+            //     Debug.LogError("[PlayerBuildMode] InventoryManager not found in scene!");
+            // }
+
+
+        }
+
+        private IEnumerator Start()
+        {
+            while (PlayerController.LocalPlayer == null)
+                yield return null;
+
+            var localPlayer = PlayerController.LocalPlayer;   // читаем ПОСЛЕ цикла
+
+            _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
             if (_inputHandler == null)
                 Debug.LogError($"PlayerBuildMode is missing on {gameObject.name}!", this);
 
-            _inventoryManager = FindAnyObjectByType<InventoryManager>();
-            if (_inventoryManager == null)
-            {
-                Debug.LogError("[PlayerBuildMode] InventoryManager not found in scene!");
-            }
+            var progress = localPlayer.GetComponent<PlayerProgress>();
+            _inventoryManager = progress.inventoryManager;
+            // if (_inventoryManager == null)
+            //     Debug.LogError("[PlayerBuildMode] InventoryManager not found in scene!");
         }
-
+        
         void Update()
         {
             if (!_isActive || _currentBlueprint == null || _currentBlueprint.placeablePrefab == null)

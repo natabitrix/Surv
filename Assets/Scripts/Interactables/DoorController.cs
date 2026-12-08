@@ -49,29 +49,15 @@ namespace Assets.Scripts.Interactables
                 bool isMoving = Mathf.Abs(_currentAngle - _targetAngle) > 1f;
                 _targetCollider.isTrigger = isMoving;
             }
-
-            // _isOpen = IsVisuallyOpen();
         }
 
         public bool IsVisuallyOpen(float thresholdDegrees = 2f)
         {
-            // float angleDiff = Mathf.Abs(_currentAngle - openAngle);
-            // return angleDiff < thresholdDegrees;
             return _isLogicallyOpen;
         }
 
         public void Interact(InteractContext context)
         {
-            // if (IsVisuallyOpen())
-            // {
-            //     _targetAngle = 0f; // Закрыть
-            // }
-            // else
-            // {
-            //     _targetAngle = openAngle; // Открыть
-            // }
-
-
             // Защита от спама: если дверь уже едет к цели, игнорируем нажатие
             if (Mathf.Abs(_currentAngle - _targetAngle) > 1f) return;
 
@@ -85,9 +71,6 @@ namespace Assets.Scripts.Interactables
                 _targetAngle = openAngle; 
                 _isLogicallyOpen = true; // Сразу меняем состояние
             }
-
-
-
         }
     }
 }

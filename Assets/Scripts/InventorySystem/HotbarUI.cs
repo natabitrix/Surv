@@ -82,16 +82,23 @@ namespace Assets.Scripts.InventorySystem
         private void TryBindToLocalPlayer()
         {
             var localPlayer = PlayerController.LocalPlayer;
-            if (localPlayer == null) return;
+            if (localPlayer == null) {
+                Debug.LogError("[HotbarUI] PlayerController.LocalPlayer is null!" );
+                return;
+            }
 
-            _inventoryManager = localPlayer.GetComponent<InventoryManager>();
-            _progress = localPlayer.GetComponent<PlayerProgress>();
             _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
+            _progress = localPlayer.GetComponent<PlayerProgress>();
+            _inventoryManager = _progress.inventoryManager;
+
+
         }
 
         private void InitializeSlots()
         {
+
             if (isInitialized) return;
+
             if (slotParent == null || slotPrefab == null)
             {
                 Debug.LogError("[HotbarUI] slotParent или slotPrefab не назначены!");
@@ -114,7 +121,6 @@ namespace Assets.Scripts.InventorySystem
                 slotUI.SetupHotbar(i, this);
                 slotUIs.Add(slotUI);
             }
-
             isInitialized = true;
         }
 
@@ -215,6 +221,7 @@ namespace Assets.Scripts.InventorySystem
 
             if (progress == null || progress.hotbarInventoryData == null)
                 return;
+
             if (slotUIs == null || slotUIs.Count == 0)
                 return;
 

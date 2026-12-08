@@ -1,7 +1,7 @@
 // Assets/Scripts/Creatures/Components/CreatureRiding.cs
-using UnityEngine;
 using Assets.Scripts.Player;
-using UnityEngine.AI;
+using Unity.Netcode;
+using UnityEngine;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -14,23 +14,49 @@ namespace Assets.Scripts.Creatures.Components
         private PlayerController _rider;
         private CameraManager _cameraManager;
 
+        private CreatureRidingNetworkState _netState;
+
         public bool IsRidden => _isRidden;
         public Transform RiderAttachPoint => _riderAttachPoint;
         public Vector3 DismountOffset => _dismountOffset;
         public PlayerController Rider => _rider;
         public Creature RidingCreature => _creature;
 
+        /// <summary>
+        /// true, если локальный игрок — всадник этого существа.
+        /// Только он читает ввод и двигает существо.
+        /// </summary>
+        public bool IsLocallyRidden =>
+            _isRidden && _rider != null && _rider == PlayerController.LocalPlayer;
+
         private void Awake()
         {
             _creature = GetComponent<Creature>();
+
             if (_creature == null)
                 Debug.LogError($"[CreatureRiding] Нет Creature на {gameObject.name}!");
 
-            if(_rider != null) 
-                _cameraManager = _rider.GetComponent<CameraManager>();
-
             _riderAttachPoint = _creature.CreatureRidingRiderAttachPoint;
             _dismountOffset = _creature.CreatureRidingDismountOffset;
+
+            EnsureNetworkState();
+        }
+
+        /// <summary>
+        /// Гарантируем наличие сетевого компонента на корне.
+        /// Работает и для префаба, и для уже созданного объекта.
+        /// </summary>
+        private void EnsureNetworkState()
+        {
+            var netObj = GetComponent<NetworkObject>();
+
+            if (netObj == null)
+                return; // синглплеер без NGO
+
+            _netState = GetComponent<CreatureRidingNetworkState>();
+
+            if (_netState == null)
+                _netState = gameObject.AddComponent<CreatureRidingNetworkState>();
         }
 
         // ==========================================
@@ -48,83 +74,148 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature.Data == null) return false;
             if (!_creature.Data.canBeRidden) return false;
             if (_riderAttachPoint == null) return false;
+
             return true;
         }
 
         // ==========================================
-        // === MOUNT / DISMOUNT ===
+        // === ЗАПРОС ОТ ЛОКАЛЬНОГО ИГРОКА ===
         // ==========================================
 
-        public bool Mount(PlayerController rider)
+        /// <summary>
+        /// Вызывается из PlayerInteraction. В сети уходит через NetworkVariable,
+        /// фактический Mount произойдёт в RidingNetworkState.ApplyRider на всех клиентах.
+        /// </summary>
+        public bool RequestMount(PlayerController rider)
         {
             if (rider == null) return false;
             if (!CanBeMounted()) return false;
 
-            _rider = rider;
-            _isRidden = true;
+            if (_netState != null && _netState.IsSpawned)
+                return _netState.TryRequestMount();
 
-            if (_creature.Agent != null && _creature.Agent.enabled && _creature.Agent.isOnNavMesh)
-            {
-                _creature.Agent.isStopped = true;
-                _creature.Agent.velocity = Vector3.zero;
-                _creature.Agent.updateRotation = false;
-            }
-
-            var rc = rider.GetComponent<RidingController>();
-            if (rc != null) rc.Mount(this);
-            else Debug.LogWarning("[CreatureRiding.Mount] У игрока нет RidingController.");
-
-            Debug.Log($"[CreatureRiding] {_creature.GetDisplayName()} оседлано.");
-            return true;
+            // Синглплеер — сразу.
+            return Mount(rider);
         }
 
+        public void RequestDismount()
+        {
+            if (!_isRidden) return;
+
+            if (_netState != null && _netState.IsSpawned)
+            {
+                _netState.RequestDismount();
+                return;
+            }
+
+            Dismount();
+        }
+
+        // ==========================================
+        // === ФАКТИЧЕСКИЕ MOUNT / DISMOUNT ===
+        // ==========================================
+
+        /// <summary>
+        /// Выполняется на ВСЕХ машинах (по событию NetworkVariable или напрямую в сингле).
+        /// </summary>
+        public bool Mount(PlayerController rider)
+        {
+            if (rider == null) return false;
+            if (_isRidden) return false;
+
+            // Проверки tamed/dead здесь намеренно мягкие:
+            // состояние уже подтверждено сетью.
+            if (_creature == null || _riderAttachPoint == null) return false;
+
+            _rider = rider;
+            _isRidden = true;
+            _cameraManager = rider.GetComponent<CameraManager>();
+
+            StopAgent();
+
+            var rc = rider.GetComponent<RidingController>();
+
+            if (rc != null)
+                rc.Mount(this);
+            else
+                Debug.LogWarning("[CreatureRiding.Mount] У игрока нет RidingController.");
+
+            return true;
+        }
 
         public bool Dismount()
         {
             if (!_isRidden) return false;
 
             var rider = _rider;
+
             _rider = null;
             _isRidden = false;
+            _cameraManager = null;
 
-            if (_creature.Agent != null && _creature.Agent.enabled && _creature.Agent.isOnNavMesh)
-            {
-                _creature.Agent.isStopped = false;
-                _creature.Agent.updateRotation = true;
-            }
+            ResumeAgent();
 
             if (rider != null && rider.RidingController != null)
-            {
                 rider.RidingController.Dismount(this);
-            }
 
-            Debug.Log($"[CreatureRiding] {_creature.GetDisplayName()} — игрок спешился.");
             return true;
         }
 
         public void ForceDismount()
         {
             if (!_isRidden) return;
+
+            // Если мы владелец — сообщаем сети, иначе просто локально.
+            if (_netState != null && _netState.IsSpawned && _netState.IsOwner)
+            {
+                _netState.RequestDismount();
+                return;
+            }
+
             Dismount();
         }
 
+        private void StopAgent()
+        {
+            var agent = _creature.Agent;
+
+            if (agent != null && agent.enabled && agent.isOnNavMesh)
+            {
+                agent.isStopped = true;
+                agent.velocity = Vector3.zero;
+                agent.updateRotation = false;
+            }
+        }
+
+        private void ResumeAgent()
+        {
+            var agent = _creature.Agent;
+
+            if (agent != null && agent.enabled && agent.isOnNavMesh)
+            {
+                agent.isStopped = false;
+                agent.updateRotation = true;
+            }
+        }
+
         // ==========================================
-        // === TICK (Подпункт 3) ===
+        // === TICK (только для локального всадника) ===
         // ==========================================
 
         public void TickRidden(Vector2 move, Vector2 look, bool sprint, bool jump)
         {
-            if (_creature == null) { Debug.Log("_creature == null"); return; }
-            if (_creature.Agent == null) { Debug.Log("_creature.Agent == null"); return; }
-            if (!_creature.Agent.enabled) { Debug.Log("!_creature.Agent.enabled"); return; }
-            if (!_creature.Agent.isOnNavMesh) { Debug.Log("!_creature.Agent.isOnNavMesh"); return; }
-
-            // === Селфи: не вращаем существо ===
-            bool isSelfie = _cameraManager != null && _cameraManager.IsSelfie;
-            if (isSelfie)
-                look = Vector2.zero;
+            if (_creature == null) return;
 
             var agent = _creature.Agent;
+
+            if (agent == null || !agent.enabled || !agent.isOnNavMesh)
+                return;
+
+            // Селфи: не вращаем существо.
+            bool isSelfie = _cameraManager != null && _cameraManager.IsSelfie;
+
+            if (isSelfie)
+                look = Vector2.zero;
 
             // === 1. Поворот по look.x ===
             if (Mathf.Abs(look.x) > 0.01f)

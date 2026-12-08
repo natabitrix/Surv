@@ -33,7 +33,12 @@ namespace Assets.Scripts.UI
             get
             {
                 if (_inventoryManagerCached == null && PlayerController.LocalPlayer != null)
-                    _inventoryManagerCached = PlayerController.LocalPlayer.GetComponent<InventoryManager>();
+                {
+                    // _inventoryManagerCached = PlayerController.LocalPlayer.GetComponent<InventoryManager>();
+                    var progress = PlayerController.LocalPlayer.GetComponent<PlayerProgress>();
+                    _inventoryManagerCached = progress.inventoryManager;
+                }
+                    
                 return _inventoryManagerCached;
             }
         }
@@ -54,9 +59,10 @@ namespace Assets.Scripts.UI
                  "уберите это поле и подписку, пусть RadialMenuController сам подписывает.")]
         [SerializeField] private Button closeRadialMenuButton;
 
-        [Header("Другие менеджеры (сцена)")]
-        [Tooltip("Менеджер тултипов. Обычно на сцене, не на игроке.")]
-        [SerializeField] private TooltipManager _tooltipManager;
+        // [Header("Другие менеджеры (сцена)")]
+        // [Tooltip("Менеджер тултипов. Обычно на сцене, не на игроке.")]
+        // private TooltipManager _tooltipManager;
+        // private ContextMenuManager _contextMenuManager;
 
         // === Состояние ===
         private bool _isInventoryOpened = false;
@@ -75,11 +81,13 @@ namespace Assets.Scripts.UI
                 return;
             }
             Instance = this;
+            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: PanelsUIController Awake");
         }
 
         private void Start()
         {
             _ = _inventoryManager;
+
             WireRadialMenuButtons();
         }
 
@@ -187,7 +195,16 @@ namespace Assets.Scripts.UI
         {
             _inventoryManager?.View?.HideAllPanels();
 
-            if (_tooltipManager != null) _tooltipManager.HideTooltip();
+
+            // _contextMenuManager = ContextMenuManager.Instance;
+            // if (ContextMenuManager.Instance == null)
+            // {
+            //     Debug.LogWarning("[PanelsUIController] ContextMenuManager ещё не готов.");
+            // }
+            
+
+            if (TooltipManager.Instance != null) TooltipManager.Instance.HideTooltip();
+            if (ContextMenuManager.Instance != null) ContextMenuManager.Instance.Hide();
 
             if (_inventoryManager != null && _inventoryManager.Equipment != null)
             {
@@ -278,7 +295,9 @@ namespace Assets.Scripts.UI
             _isRadialMenuOpened = false;
             PanelMode(false);
 
-            if (_tooltipManager != null) _tooltipManager.HideTooltip();
+            // if (_tooltipManager != null) _tooltipManager.HideTooltip();
+            if (TooltipManager.Instance != null) TooltipManager.Instance.HideTooltip();
+            if (ContextMenuManager.Instance != null) ContextMenuManager.Instance.Hide();
 
             _input?.ForceResetInteract();
         }

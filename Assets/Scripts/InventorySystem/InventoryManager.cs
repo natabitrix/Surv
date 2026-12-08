@@ -12,6 +12,7 @@ using Assets.Scripts.Player;
 using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
 using TMPro;
+using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -34,7 +35,11 @@ namespace Assets.Scripts.InventorySystem
         {
             get
             {
-                if (_playerController == null) _playerController = GetComponent<PlayerController>();
+                if (_playerController == null)
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    if (lp != null) _playerController = lp;
+                }
                 return _playerController;
             }
         }
@@ -44,7 +49,11 @@ namespace Assets.Scripts.InventorySystem
         {
             get
             {
-                if (_inputHandler == null) _inputHandler = GetComponent<PlayerInputHandler>();
+                if (_inputHandler == null)
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    if (lp != null) _inputHandler = lp.GetComponent<PlayerInputHandler>();
+                }
                 return _inputHandler;
             }
         }
@@ -54,7 +63,11 @@ namespace Assets.Scripts.InventorySystem
         {
             get
             {
-                if (_progress == null) _progress = GetComponent<PlayerProgress>();
+                if (_progress == null)
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    if (lp != null) _progress = lp.GetComponent<PlayerProgress>();
+                }
                 return _progress;
             }
         }
@@ -64,7 +77,11 @@ namespace Assets.Scripts.InventorySystem
         {
             get
             {
-                if (_survival == null) _survival = GetComponent<PlayerSurvivalSystem>();
+                if (_survival == null)
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    if (lp != null) _survival = lp.GetComponent<PlayerSurvivalSystem>();
+                }
                 return _survival;
             }
         }
@@ -74,7 +91,11 @@ namespace Assets.Scripts.InventorySystem
         {
             get
             {
-                if (_equipment == null) _equipment = GetComponent<PlayerEquipment>();
+                if (_equipment == null)
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    if (lp != null) _equipment = lp.GetComponent<PlayerEquipment>();
+                }
                 return _equipment;
             }
         }
@@ -84,7 +105,11 @@ namespace Assets.Scripts.InventorySystem
         {
             get
             {
-                if (_buildMode == null) _buildMode = GetComponent<PlayerBuildMode>();
+                if (_buildMode == null)
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    if (lp != null) _buildMode = lp.GetComponent<PlayerBuildMode>();
+                }
                 return _buildMode;
             }
         }
@@ -94,7 +119,11 @@ namespace Assets.Scripts.InventorySystem
         {
             get
             {
-                if (_itemUsage == null) _itemUsage = GetComponent<ItemUsageSystem>();
+                if (_itemUsage == null)
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    if (lp != null) _itemUsage = lp.GetComponent<ItemUsageSystem>();
+                }
                 return _itemUsage;
             }
         }
@@ -104,7 +133,11 @@ namespace Assets.Scripts.InventorySystem
         {
             get
             {
-                if (_itemUsageRouter == null) _itemUsageRouter = GetComponent<ItemUsageRouter>();
+                if (_itemUsageRouter == null)
+                {
+                    var lp = PlayerController.LocalPlayer;
+                    if (lp != null) _itemUsageRouter = lp.GetComponent<ItemUsageRouter>();
+                }
                 return _itemUsageRouter;
             }
         }
@@ -114,7 +147,7 @@ namespace Assets.Scripts.InventorySystem
         [Tooltip("Префаб UI инвентаря. Создаётся только для локального игрока.")]
         [SerializeField] private InventoryView inventoryViewPrefab;
 
-        private InventoryView _view;
+        [SerializeField] private InventoryView _view;
 
         /// <summary>
         /// Экземпляр UI инвентаря этого игрока. null — если это не локальный игрок
@@ -130,12 +163,12 @@ namespace Assets.Scripts.InventorySystem
         {
             // Ленивые геттеры берут компоненты при первом обращении.
             // Здесь — только ранняя валидация, чтобы ошибка вылезла сразу, а не при первом клике.
-            if (PlayerController == null)
-                Debug.LogError("[InventoryManager] PlayerController not found on this object!", this);
-            if (InputHandler == null)
-                Debug.LogError("[InventoryManager] PlayerInputHandler not found!", this);
-            if (Progress == null)
-                Debug.LogError("[InventoryManager] PlayerProgress not found!", this);
+            // if (PlayerController == null)
+            //     Debug.LogError("[InventoryManager] PlayerController not found on this object!", this);
+            // if (InputHandler == null)
+            //     Debug.LogError("[InventoryManager] PlayerInputHandler not found!", this);
+            // if (Progress == null)
+            //     Debug.LogError("[InventoryManager] PlayerProgress not found!", this);
         }
 
         private IEnumerator Start()
@@ -152,9 +185,9 @@ namespace Assets.Scripts.InventorySystem
             // Регистрируемся в прогрессе
             Progress.RegisterInventoryManager(this);
 
-            // UI инвентаря нужен только локальному игроку
-            if (PlayerController == PlayerController.LocalPlayer)
-                CreateView();
+            // // UI инвентаря нужен только локальному игроку
+            // if (PlayerController == PlayerController.LocalPlayer)
+            CreateView();
 
             if (Equipment != null)
             {
@@ -186,11 +219,18 @@ namespace Assets.Scripts.InventorySystem
             if (_view == null)
             {
                 _view = Instantiate(inventoryViewPrefab);
-                DontDestroyOnLoad(_view.gameObject); // переживёт смену сцены
+                // DontDestroyOnLoad(_view.gameObject); // переживёт смену сцены
             }
 
-            _view.Initialize(this, Progress, Survival);
+            if (_view == null)
+            {
+                Debug.LogError("[InventoryManager] _view is not assigned!", this);
+                return;
+            }
+
+            _view.InitializeInventoryView(this, Progress, Survival);
         }
+
 
         /// <summary>
         /// Просит view обновить тексты уровня/опыта/очков.
@@ -220,16 +260,16 @@ namespace Assets.Scripts.InventorySystem
             // Получаем слот из правильного контейнера
             if (_selectedSlotOwner == SlotOwner.Hotbar)
             {
-                if (index < _progress.hotbarInventoryData.slots.Count)
+                if (index < Progress.hotbarInventoryData.slots.Count)
                 {
-                    slot = _progress.hotbarInventoryData.slots[index];
+                    slot = Progress.hotbarInventoryData.slots[index];
                 }
             }
             else if (_selectedSlotOwner == SlotOwner.Inventory)
             {
-                if (index < _progress.mainInventoryData.slots.Count)
+                if (index < Progress.mainInventoryData.slots.Count)
                 {
-                    slot = _progress.mainInventoryData.slots[index];
+                    slot = Progress.mainInventoryData.slots[index];
                 }
             }
             else if (_selectedSlotOwner == SlotOwner.Chest)
@@ -244,20 +284,20 @@ namespace Assets.Scripts.InventorySystem
 
         public int GetGlobalSlotIndex(int index)
         {
-            if (_progress == null) return -1;
+            if (Progress == null) return -1;
 
             int globalSlotIndex = -1;
 
             if (_selectedSlotOwner == SlotOwner.Hotbar)
             {
-                if (index < _progress.hotbarInventoryData.slots.Count)
+                if (index < Progress.hotbarInventoryData.slots.Count)
                 {
                     globalSlotIndex = index; // 0-9
                 }
             }
             else if (_selectedSlotOwner == SlotOwner.Inventory)
             {
-                if (index < _progress.mainInventoryData.slots.Count)
+                if (index < Progress.mainInventoryData.slots.Count)
                 {
                     globalSlotIndex = index + 10; // 10-109
                 }
@@ -290,50 +330,55 @@ namespace Assets.Scripts.InventorySystem
             var slot = GetSlotByIndex(_selectedSlotIndex);
             if (slot == null || slot.IsEmpty) return;
 
-            _itemUsageRouter.UseItem(slot, _selectedSlotOwner, _selectedSlotIndex, _selectedSlotUI);
+            if (ItemUsageRouter == null)
+            {
+                Debug.LogError("[InventoryManager] ItemUsageRouter is null!");
+                return;
+            }
+            ItemUsageRouter.UseItem(slot, _selectedSlotOwner, _selectedSlotIndex, _selectedSlotUI);
         }
 
         private void HandleStructurePlaced()
         {
             if (_selectedSlotIndex < 0 || _selectedSlotUI == null) return;
-            if (_progress == null) return;
+            if (Progress == null) return;
 
             // Удаляем ОДНУ штуку из правильного контейнера
             if (_selectedSlotOwner == SlotOwner.Hotbar)
             {
-                _progress.hotbarInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
-                _progress.hotbarInventoryData.NotifyChanged();
+                Progress.hotbarInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
+                Progress.hotbarInventoryData.NotifyChanged();
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
             }
             else if (_selectedSlotOwner == SlotOwner.Inventory)
             {
-                _progress.mainInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
-                _progress.mainInventoryData.NotifyChanged();
+                Progress.mainInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
+                Progress.mainInventoryData.NotifyChanged();
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
             }
 
-            _progress.Save("InventoryManager.HandleStructurePlaced");
+            Progress.Save("InventoryManager.HandleStructurePlaced");
         }
 
         // === DROP ===
         public void DropItemFromSlot(int localSlotIndex, SlotOwner owner)
         {
-            if (_progress == null) return;
+            if (Progress == null) return;
 
             InventorySlot slot = null;
             InventoryData sourceData = null;
             bool fromHotbar = false;
 
-            if (owner == SlotOwner.Hotbar && localSlotIndex < _progress.hotbarInventoryData.slots.Count)
+            if (owner == SlotOwner.Hotbar && localSlotIndex < Progress.hotbarInventoryData.slots.Count)
             {
-                slot = _progress.hotbarInventoryData.slots[localSlotIndex];
-                sourceData = _progress.hotbarInventoryData;
+                slot = Progress.hotbarInventoryData.slots[localSlotIndex];
+                sourceData = Progress.hotbarInventoryData;
                 fromHotbar = true;
             }
-            else if (owner == SlotOwner.Inventory && localSlotIndex < _progress.mainInventoryData.slots.Count)
+            else if (owner == SlotOwner.Inventory && localSlotIndex < Progress.mainInventoryData.slots.Count)
             {
-                slot = _progress.mainInventoryData.slots[localSlotIndex];
-                sourceData = _progress.mainInventoryData;
+                slot = Progress.mainInventoryData.slots[localSlotIndex];
+                sourceData = Progress.mainInventoryData;
             }
 
             if (slot?.IsEmpty != false || slot.item == null) return;
@@ -352,7 +397,7 @@ namespace Assets.Scripts.InventorySystem
 
             // === Вычисляем позицию для сумки ===
             Vector3 dropPosition = Vector3.zero;
-            var playerController = _progress.playerController;
+            var playerController = Progress.playerController;
             if (playerController != null)
             {
                 dropPosition = playerController.transform.position
@@ -377,13 +422,13 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
 
-            LootBagManager.Instance.CreateLootBagFromItems(itemsToDrop, dropPosition, _progress.PlayerId);
+            LootBagManager.Instance.CreateLootBagFromItems(itemsToDrop, dropPosition, Progress.PlayerId);
 
             // === Снимаем экипировку ДО удаления из слота (если предмет был в руках) ===
             if ((itemType == ItemType.Tool || itemType == ItemType.Weapon) &&
-                _equipment != null && _equipment.IsEquipped && _equipment.GetCurrentItem() == itemToDrop)
+                Equipment != null && Equipment.IsEquipped && Equipment.GetCurrentItem() == itemToDrop)
             {
-                _equipment.Unequip();
+                Equipment.Unequip();
             }
 
             // === Удаляем из слота (теперь безопасно) ===
@@ -393,7 +438,7 @@ namespace Assets.Scripts.InventorySystem
                 sourceData.NotifyChanged();
             }
 
-            _progress.Save("InventoryManager.DropItemFromSlot");
+            Progress.Save("InventoryManager.DropItemFromSlot");
 
             if (fromHotbar) InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
             else InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
@@ -409,7 +454,7 @@ namespace Assets.Scripts.InventorySystem
         /// </summary>
         public void DropItemsFromInventory()
         {
-            var progress = _progress;
+            var progress = Progress;
             if (progress?.mainInventoryData == null)
             {
                 Debug.LogError("[InventoryManager] mainInventoryData недоступен!");
@@ -450,7 +495,7 @@ namespace Assets.Scripts.InventorySystem
 
             DropAllItemsToBag(
                 sourceData: chestUI.Data,
-                ownerPlayerId: _progress.PlayerId,
+                ownerPlayerId: Progress.PlayerId,
                 unequipIfFromMainInventory: false
             );
 
@@ -459,7 +504,7 @@ namespace Assets.Scripts.InventorySystem
             if (ChestUIManager.Instance.CurrentSource is Creature creature
                 && !string.IsNullOrEmpty(creature.TamingInstanceId))
             {
-                TamingManager.Instance?.UpdateSave(creature.TamingInstanceId, _progress.PlayerId);
+                TamingManager.Instance?.UpdateSave(creature.TamingInstanceId, Progress.PlayerId);
             }
         }
 
@@ -478,7 +523,7 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
 
-            if (_playerController == null)
+            if (PlayerController == null)
             {
                 Debug.LogError("[InventoryManager] PlayerController не найден!");
                 return;
@@ -508,20 +553,20 @@ namespace Assets.Scripts.InventorySystem
             }
 
             // === Снимаем экипировку, если предмет из mainInventory ===
-            if (unequipIfFromMainInventory && _equipment != null && _equipment.IsEquipped)
+            if (unequipIfFromMainInventory && Equipment != null && Equipment.IsEquipped)
             {
-                int equippedGlobalIndex = _equipment.EquippedSlotIndex;
+                int equippedGlobalIndex = Equipment.EquippedSlotIndex;
                 // Индексы 10+ принадлежат mainInventory
                 if (equippedGlobalIndex >= 10)
                 {
-                    _equipment.Unequip();
+                    Equipment.Unequip();
                 }
             }
 
             // === Позиция перед игроком ===
-            Vector3 dropPosition = _playerController.transform.position
-                                 + _playerController.transform.forward * 2f
-                                 + _playerController.transform.up * 0.5f;
+            Vector3 dropPosition = PlayerController.transform.position
+                                 + PlayerController.transform.forward * 2f
+                                 + PlayerController.transform.up * 0.5f;
 
             if (Physics.Raycast(dropPosition + Vector3.up * 5f, Vector3.down, out RaycastHit hit, 10f))
             {
@@ -545,27 +590,27 @@ namespace Assets.Scripts.InventorySystem
 
             sourceData.NotifyChanged();
 
-            if (ReferenceEquals(sourceData, _progress.hotbarInventoryData))
+            if (ReferenceEquals(sourceData, Progress.hotbarInventoryData))
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
-            else if (ReferenceEquals(sourceData, _progress.mainInventoryData))
+            else if (ReferenceEquals(sourceData, Progress.mainInventoryData))
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
 
             NotificationManager.Instance?.Show($"Выброшено в сумку: {itemsToDrop.Count} стаков", null);
         }
 
         /// <summary>
-        /// Вызывается по клавише _inputHandler.drop "Выбросить".
+        /// Вызывается по клавише InputHandler.drop "Выбросить".
         /// </summary>
         public void DropItemFromSlotByDropKey()
         {
-            if (_inputHandler != null && _inputHandler.drop && _selectedSlotIndex > -1)
+            if (InputHandler != null && InputHandler.drop && _selectedSlotIndex > -1)
             {
                 DropItemFromSlot(_selectedSlotIndex, _selectedSlotOwner);
                 _selectedSlotUI?.HighLightHoverSlot(false);
                 _selectedSlotIndex = -1;
                 _selectedSlotOwner = SlotOwner.Inventory;
                 _selectedSlotUI = null;
-                _inputHandler.ResetDrop();
+                InputHandler.ResetDrop();
             }
         }
 
@@ -578,7 +623,7 @@ namespace Assets.Scripts.InventorySystem
                 Debug.LogError("Нет открытого сундука!");
                 return;
             }
-            var progress = _progress;
+            var progress = Progress;
             if (progress == null) return;
 
             var playerData = progress.mainInventoryData;
@@ -629,7 +674,7 @@ namespace Assets.Scripts.InventorySystem
         public void EquipSavedEquippedItem(PlayerSaveData saveData)
         {
             if (saveData == null) return;
-            if (_equipment == null) return;
+            if (Equipment == null) return;
 
             int savedIndex = saveData.equippedSlotIndex;
             if (savedIndex <= -1) return;
@@ -643,15 +688,15 @@ namespace Assets.Scripts.InventorySystem
             InventorySlot slot = GetSlotByIndex(localSlotIndex);
             if (slot != null && !slot.IsEmpty && slot.item != null)
             {
-                _equipment.Equip(slot.item, savedIndex);
+                Equipment.Equip(slot.item, savedIndex);
             }
         }
 
         public void SaveEquippedItem(PlayerSaveData saveData)
         {
-            if (_equipment != null && _equipment.IsEquipped)
+            if (Equipment != null && Equipment.IsEquipped)
             {
-                int globalIdx = _equipment.EquippedSlotIndex;
+                int globalIdx = Equipment.EquippedSlotIndex;
                 saveData.equippedSlotIndex = globalIdx;
 
                 // Владелец определяется по глобальному индексу, а не по _selectedSlotOwner
@@ -689,7 +734,7 @@ namespace Assets.Scripts.InventorySystem
             }
 
             // 2. Проверяем ресурсы (умножаем стоимость крафта на 0.5f)
-            var invData = _progress.mainInventoryData;
+            var invData = Progress.mainInventoryData;
             float repairMultiplier = invData.GetRepairMultiplier(slot.item.maxDurability, slot.currentDurability);
 
             if (invData.HasIngredientsForRepair(recipe, repairMultiplier))
@@ -719,7 +764,7 @@ namespace Assets.Scripts.InventorySystem
 
                 // 5. Обновляем UI
                 RefreshAllUIs();
-                _progress.Save("InventoryManager.Repair");
+                Progress.Save("InventoryManager.Repair");
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
             }
             else
@@ -730,17 +775,18 @@ namespace Assets.Scripts.InventorySystem
 
         private void OnDestroy()
         {
-            if (_equipment != null)
+
+            if (Equipment != null)
             {
-                _equipment.OnEquipped -= RefreshAllUIs;
-                _equipment.OnUnequipped -= RefreshAllUIs;
+                Equipment.OnEquipped -= RefreshAllUIs;
+                Equipment.OnUnequipped -= RefreshAllUIs;
             }
 
-            if (_buildMode != null)
+            if (BuildMode != null)
             {
-                _buildMode.OnBuildActive -= RefreshAllUIs;
-                _buildMode.OnBuildExit -= RefreshAllUIs;
-                _buildMode.OnStructurePlaced -= HandleStructurePlaced;
+                BuildMode.OnBuildActive -= RefreshAllUIs;
+                BuildMode.OnBuildExit -= RefreshAllUIs;
+                BuildMode.OnStructurePlaced -= HandleStructurePlaced;
             }
 
             _view = null;

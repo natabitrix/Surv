@@ -44,13 +44,14 @@ namespace Assets.Scripts.UI
                 return;
             }
             Instance = this;
+            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: PauseManager Awake");
         }
 
         private void Start()
         {
             _panelsUIController = PanelsUIController.Instance;
             if (_panelsUIController == null)
-                Debug.LogError($"[PlayerInputHandler] PanelsUIController is NULL!", this);
+                Debug.LogError($"[PauseManager] PanelsUIController is NULL!", this);
         }
 
         private void Update()
@@ -204,6 +205,7 @@ namespace Assets.Scripts.UI
             }
 
             SceneManager.LoadScene(MainMenuScene);
+            ForceHidePause();
         }
 
         /// <summary>

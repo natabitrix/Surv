@@ -16,7 +16,7 @@ MonoBehaviour:
   displayName: Robot Stan
   icon: {fileID: 0}
   prefab: {fileID: 3357232954343010618, guid: aa3a936aad2389a4f916359974a49ea2, type: 3}
-  behaviorType: 1
+  behaviorType: 0
   baseStats:
     level: 1
     maxHealth: 1000

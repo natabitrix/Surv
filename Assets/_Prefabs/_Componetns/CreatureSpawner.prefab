@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &3285592560928330984
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4572029957145015518}
+  - component: {fileID: 5857466157136106362}
+  m_Layer: 0
+  m_Name: CreatureSpawner
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4572029957145015518
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3285592560928330984}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 201.44324, y: 5.04685, z: 123.61613}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5857466157136106362
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3285592560928330984}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 950c78f3666d78f4584cdcad6493d343, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Assets.Scripts.Core.CreatureSpawner
+  creaturePrefabs:
+  - {fileID: 2869627141315428249, guid: c449fcff177e99243af6172ab51f36c9, type: 3}
+  - {fileID: 6573617511189836977, guid: 490aac62ccf7b614586b2ae2f5a90302, type: 3}
+  - {fileID: 2379257465209688722, guid: aa3a936aad2389a4f916359974a49ea2, type: 3}
+  maxCreatures: 1
+  spawnRadius: 20
+  spawnInterval: 5
+  respawnDelayMin: 30
+  respawnDelayMax: 120
+  delayInitialPopulation: 0
+  navMeshAttempts: 10
+  navMeshSampleDistance: 5
+  logWarnings: 1
+  logRespawnQueue: 1

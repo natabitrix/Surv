@@ -53,7 +53,7 @@ namespace Assets.Scripts.Structures
 
         // События
         public System.Action<Structure> OnDeath;
- 
+
         protected virtual void Start()
         {
             playerController = PlayerController.LocalPlayer;
@@ -198,11 +198,28 @@ namespace Assets.Scripts.Structures
 
             if (hasLoot && _inventory.Data != null)
             {
-                var localInv = playerController.GetComponent<InventoryManager>();
-
-                if (localInv != null)
+                var localPlayer = PlayerController.LocalPlayer;
+                if (localPlayer == null)
                 {
-                    localInv.DropAllItemsToBag(
+                    Debug.LogError("[ChestUIManager] Не удалось получить PlayerController!");
+                }
+
+                var progress = localPlayer.GetComponent<PlayerProgress>();
+                if (progress == null)
+                {
+                    Debug.LogError("[ChestUIManager] Не удалось получить PlayerProgress!");
+                }
+
+                // var inventoryManager = localPlayer.GetComponent<InventoryManager>();
+                var inventoryManager = progress.inventoryManager;
+                if (inventoryManager == null)
+                {
+                    Debug.LogError("[ChestUIManager] Не удалось получить InventoryManager!");
+                }
+
+                if (inventoryManager != null)
+                {
+                    inventoryManager.DropAllItemsToBag(
                         _inventory.Data,
                         structureId,
                         false

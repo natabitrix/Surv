@@ -53,8 +53,8 @@ namespace Assets.Scripts.UI
         {
             if (Instance != null) { Destroy(gameObject); return; }
             Instance = this;
-            // DontDestroyOnLoad делает GameAssets (родитель).
-            // DontDestroyOnLoad(gameObject);
+
+            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: LoadingScreenManager Awake");
 
             if (_loadingCanvas != null)
                 _loadingCanvas.SetActive(false);
@@ -115,7 +115,7 @@ namespace Assets.Scripts.UI
         private IEnumerator LoadingRoutine()
         {
             _isLoading = true;
-            var _playerController = PlayerController.LocalPlayer;
+            // var _playerController = PlayerController.LocalPlayer;
             // if (_playerController != null) _playerController.LockCameraOnEsc = true;
 
             Show("Загрузка...");
@@ -173,7 +173,8 @@ namespace Assets.Scripts.UI
             // Debug.Log($"[LoadingScreenManager] Начинаем: {task.Name}");
             yield return StartCoroutine(task.Routine);
             task.IsDone = true;
-            // Debug.Log($"[LoadingScreenManager] Завершено: {task.Name}");
+            Debug.Log($"[LoadingScreenManager] Завершено: {task.Name}");
+
         }
 
         private void SetProgress(float progress, string status = null)

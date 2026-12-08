@@ -183,7 +183,7 @@ namespace Assets.Scripts.InventorySystem
         /// Создаёт строки статов, подписывается на события прогресса,
         /// подписывает кнопки на обработчики, инициализирует превью.
         /// </summary>
-        public void Initialize(InventoryManager inventoryManager, PlayerProgress progress, PlayerSurvivalSystem survival)
+        public void InitializeInventoryView(InventoryManager inventoryManager, PlayerProgress progress, PlayerSurvivalSystem survival)
         {
             Unsubscribe();
 
@@ -208,7 +208,7 @@ namespace Assets.Scripts.InventorySystem
             }
 
             if (chestUI != null)
-                chestUI.Initialize(inventoryManager);
+                chestUI.InitializeChestUI(inventoryManager);
         }
 
         // === Показ/скрытие ===
@@ -231,7 +231,8 @@ namespace Assets.Scripts.InventorySystem
             // Центральная: свой игрок
             ShowPlayerCenter();
 
-            if (otherCenterPanelButton != null) {
+            if (otherCenterPanelButton != null)
+            {
                 GameObject parentBtnObj = otherCenterPanelButton.transform.parent.gameObject;
                 parentBtnObj.SetActive(false);
             }
@@ -265,7 +266,8 @@ namespace Assets.Scripts.InventorySystem
             // Центральная: чужой центр 
             ShowOtherCenter();
 
-            if (otherCenterPanelButton != null) {
+            if (otherCenterPanelButton != null)
+            {
                 GameObject parentBtnObj = otherCenterPanelButton.transform.parent.gameObject;
                 parentBtnObj.SetActive(true);
             }
@@ -474,7 +476,7 @@ namespace Assets.Scripts.InventorySystem
                 if (closeAllButton.GetComponent<ButtonScaleEffect>() == null)
                     closeAllButton.gameObject.AddComponent<ButtonScaleEffect>();
             }
-            
+
             // Кнопки переключения левой панели
             if (inventorySlotsButton != null)
             {

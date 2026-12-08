@@ -8,6 +8,7 @@ using Assets.Scripts.Creatures.Components;
 using Assets.Scripts.Player;
 using Assets.Scripts.Corpses;
 using System.Collections;
+using Unity.Netcode;
 
 // === СОЗДАНИЕ СУЩЕСТВА ===
 // 1. Импортировать модель с анимациями и материалами, создать Humanoid или Generic аватар из модели
@@ -34,6 +35,12 @@ using System.Collections;
 // 13. Запаковать префаб, перетащить в папку
 // 14. Создать ассет CreatureDatа, заполнить данные, CreatureId - такой же как в Creatur, ссылку на префаб
 // 15. Добавить ассет CreatureDatа в ассет _CreatureDatabase
+// 16. Добавить компонент на корень префаба NetworkObject
+// 17. Добавить компонент на корень префаба NetworkTransform: Authority Mode: Owner
+// 18. Добавить компонент на корень префаба RidingNetworkState
+// 19. Добавить префаб в список существ в CreatureSpawner
+// 20. Добавить префаб в список префабов в ассет Network/CreaturePrefabs
+
 
 namespace Assets.Scripts.Creatures
 {
@@ -44,6 +51,9 @@ namespace Assets.Scripts.Creatures
 
         [Tooltip("ID существа в базе (например, 'Robot_Mike')")]
         public string creatureId;
+
+        [Tooltip("ID владельца")]
+        public string ownerPlayerId;
 
         [Header("Taming Stats")]
         public float torpor = 0f;
@@ -277,6 +287,7 @@ namespace Assets.Scripts.Creatures
 
         private void Awake()
         {
+
             animator = GetComponent<Animator>();
             if (animator != null)
             {
@@ -323,6 +334,21 @@ namespace Assets.Scripts.Creatures
 
             var menu = gameObject.AddComponent<RadialMenu>();
             menu.enabled = false;
+
+            // Если нет сети — отключаем сетевые компоненты
+            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
+            {
+                var ridingNetworState = GetComponent<CreatureRidingNetworkState>();
+                if (ridingNetworState != null) Destroy(ridingNetworState);
+
+                var netTransform = GetComponent<Unity.Netcode.Components.NetworkTransform>();
+                if (netTransform != null) Destroy(netTransform);
+
+                var netObj = GetComponent<NetworkObject>();
+                if (netObj != null) Destroy(netObj);
+            }
+
+
         }
 
         /// <summary>
@@ -395,7 +421,7 @@ namespace Assets.Scripts.Creatures
             UpdatePlayerTarget();
 
             if (!IsAlive()) return;
-            if (IsSinglePlayerLoading()) return; 
+            if (IsSinglePlayerLoading()) return;
             if (DieManually) Die();
 
             // === Torpor: убывает всегда, даже в нокауте ===
@@ -428,9 +454,13 @@ namespace Assets.Scripts.Creatures
                 // === Верхом — AI не работает ===
                 if (_riding != null && _riding.IsRidden)
                 {
-                    var pc = PlayerController.LocalPlayer;
-                    if (pc != null)
+                    // var pc = PlayerController.LocalPlayer;
+                    // if (pc != null)
+                    // Ввод читает ТОЛЬКО тот клиент, чей игрок сидит в седле.
+                    // Остальные получают движение через NetworkTransform существа.
+                    if (_riding.IsLocallyRidden)
                     {
+                        var pc = _riding.Rider;
                         bool blocked = pc.LockCamera;
                         Vector2 move = blocked ? Vector2.zero : pc.MoveInput;
                         Vector2 look = blocked ? Vector2.zero : pc.LookInput;
@@ -452,7 +482,7 @@ namespace Assets.Scripts.Creatures
             if (_wildAI != null) _wildAI.Tick();
             UpdateAnimation();
 
-            
+
         }
 
         // Вместо простого _playerTransform = LocalPlayer.transform;
@@ -476,7 +506,7 @@ namespace Assets.Scripts.Creatures
 
             _playerTransform = closest;
         }
-        
+
         public void SetTarget(Transform target)
         {
             _playerTransform = target;

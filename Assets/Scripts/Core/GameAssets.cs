@@ -2,6 +2,7 @@
 using Assets.Scripts.Crafting;
 using Assets.Scripts.Creatures;
 using Assets.Scripts.Environment;
+using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
 using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
@@ -45,21 +46,8 @@ namespace Assets.Scripts.Core
         [Header("Radial Menu")]
         [SerializeField] private RadialMenuGlobalConfig _radialMenuGlobalConfig;
 
-        // [Header("Managers")]
-        // private PauseManager _pauseManager;
-        // private PanelsUIController _panelsUIController;
-        // [SerializeField] private PauseManager _pauseManagerPrefab;
-        // [SerializeField] private PanelsUIController _panelsUIControllerPrefab;
-
-        // [Header("PlayerController Refs")]
-        // [SerializeField] private UnderwaterEffects _visualEffects;
-
         [Header("PlayerRangedCombat Refs")]
         [SerializeField] private Camera _playerCamera;
-
-        // [Header("PlayerInteraction Refs")]
-        // [SerializeField] private GameObject _interactionUI;
-        // [SerializeField] private TextMeshProUGUI _interactionText;
 
         // === Публичный доступ ===
         public GameSettings GameSettings => _gameSettings;
@@ -71,11 +59,6 @@ namespace Assets.Scripts.Core
         public GameObject LootBagPrefab => _lootBagPrefab;
         public NotificationSoundConfig NotificationSoundConfig => _notificationSoundConfig;
         public RadialMenuGlobalConfig RadialMenuGlobalConfig => _radialMenuGlobalConfig;
-
-        // public PanelsUIController PanelsUIController => _panelsUIController;
-        // public UnderwaterEffects VisualEffects => _visualEffects;
-        // public PauseManager PauseManager => _pauseManager;
-        public Camera PlayerCamera => _playerCamera;
 
         private bool _isPrimary = false;
 
@@ -89,6 +72,7 @@ namespace Assets.Scripts.Core
                 Destroy(gameObject);
                 return;
             }
+            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameAssets Awake");
 
             Instance = this;
             _isPrimary = true;
@@ -112,18 +96,9 @@ namespace Assets.Scripts.Core
 
         private void CreateGlobalManagers()
         {
-            // Debug.Log("[GameAssets] Создание глобальных менеджеров...");
-
-            // LoadingScreenManager, AudioManager, LanguageManager — уже компоненты
-            // на этом GameObject. Их Awake вызовется Unity автоматически.
-            // Не создаём их кодом — иначе будут дубли.
-
-            // глобальный хаб событий инвентаря
-            CreateChildManager<InventoryEventsHub>("InventoryEventsHub");
 
             // Создаём тех, у кого нет UI-ссылок и кто не на этом объекте.
-            CreateChildManager<GameController>("GameController", m =>
-                m.Initialize(_gameSettings));
+            CreateChildManager<GameController>("GameController", m => m.Initialize(_gameSettings));
 
             CreateChildManager<GameTimeUpdater>("GameTimeUpdater");
 

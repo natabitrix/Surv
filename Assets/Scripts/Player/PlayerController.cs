@@ -13,9 +13,11 @@ using Assets.Scripts.Core;
 using Assets.Scripts.UI;
 using Assets.Scripts.Creatures;
 using System.Collections.Generic;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Player
 {
+    [DefaultExecutionOrder(1100)]
     public class PlayerController : MonoBehaviour
     {
         public PlayerMovementSettings settings; // в инспекторе назначите
@@ -120,6 +122,24 @@ namespace Assets.Scripts.Player
             // if (LocalPlayer == null || _playerId == "player_001")
             //     LocalPlayer = this;
 
+
+            // Если нет сети — отключаем сетевые компоненты
+            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
+            {
+
+                var networkIdentity = GetComponent<PlayerNetworkIdentity>();
+                if (networkIdentity != null) Destroy(networkIdentity);
+                if (networkIdentity == null)
+                {
+                    var netTransform = GetComponent<Unity.Netcode.Components.NetworkTransform>();
+                    if (netTransform != null) netTransform.enabled = false;
+
+                    var netObj = GetComponent<NetworkObject>();
+                    if (netObj != null) Destroy(netObj);
+                }
+
+            }
+
             _controller = GetComponent<CharacterController>();
             if (_controller == null)
             {
@@ -169,11 +189,7 @@ namespace Assets.Scripts.Player
             }
 
             _progress = GetComponent<PlayerProgress>();
-            if (_progress != null)
-            {
-                // _progress.RegisterPlayerController(this);
-            }
-            else
+            if (_progress == null)
             {
                 Debug.LogError("[PlayerController] PlayerProgress not found on this player!", this);
             }
@@ -196,7 +212,7 @@ namespace Assets.Scripts.Player
 
             if (PanelsUIController.Instance != null)
                 _panelsUIController = PanelsUIController.Instance;
-            else 
+            else
                 Debug.LogError($"[PlayerController] PanelsUIController.Instance is NULL!", this);
         }
 
@@ -232,6 +248,8 @@ namespace Assets.Scripts.Player
             // ✅ Регистрируемся здесь — PlayerProgress.Awake уже гарантированно отработал:
             if (_progress != null)
                 _progress.RegisterPlayerController(this);
+
+
         }
 
         private void Update()
@@ -611,7 +629,11 @@ namespace Assets.Scripts.Player
         {
             // Плавный ввод
             _smoothedInput = Vector2.Lerp(_smoothedInput, _input.move, Time.deltaTime * settings.InputSmoothingRate);
-            float currentSwimSpeed = _input.sprint ? settings.SwimSprintSpeed : settings.SwimSpeed;
+
+            // float currentSwimSpeed = _input.sprint ? settings.SwimSprintSpeed : settings.SwimSpeed;
+            float speedMultiplier = _progress != null ? _progress.GetMovementSpeedMultiplier() : 1f;
+            float currentSwimSpeed = (_input.sprint ? settings.SwimSprintSpeed : settings.SwimSpeed) * speedMultiplier;
+
             _animationBlend = Mathf.Lerp(_animationBlend, currentSwimSpeed, Time.deltaTime * settings.SpeedChangeRate);
 
             bool isMoving = _smoothedInput.magnitude > 0.1f;
@@ -741,8 +763,14 @@ namespace Assets.Scripts.Player
 
             // Вычисляем величину плавного ввода
             float inputMagnitude = _smoothedInput.magnitude;
-            float desiredSpeed = _input.sprint ? settings.SprintSpeed : settings.MoveSpeed;
+
+            // float desiredSpeed = _input.sprint ? settings.SprintSpeed : settings.MoveSpeed;
+            // float targetSpeed = desiredSpeed * inputMagnitude;
+
+            float speedMultiplier = _progress != null ? _progress.GetMovementSpeedMultiplier() : 1f;
+            float desiredSpeed = (_input.sprint ? settings.SprintSpeed : settings.MoveSpeed) * speedMultiplier;
             float targetSpeed = desiredSpeed * inputMagnitude;
+
             float currentHorizontalSpeed = new Vector3(_controller.velocity.x, 0.0f, _controller.velocity.z).magnitude;
             float speedOffset = 0.1f;
 

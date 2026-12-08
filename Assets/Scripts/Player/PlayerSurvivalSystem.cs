@@ -182,10 +182,9 @@ namespace Assets.Scripts.Player
             ClearInventoryData(_progress.hotbarInventoryData);
             _progress.Save("PlayerDeath.ClearedInventory");
 
-            // Debug.Log($"[PlayerSurvivalSystem] 3. Ждём {_deathScreenDelay} сек");   // ВРЕМЕННО
             yield return new WaitForSecondsRealtime(_deathScreenDelay);
 
-            // Debug.Log("[PlayerSurvivalSystem] 4. OnPlayerDied?.Invoke()");   // ВРЕМЕННО
+            ShowDeathUI();
             OnPlayerDied?.Invoke();
         }
 
@@ -214,10 +213,23 @@ namespace Assets.Scripts.Player
             _torpor = 0f;
 
             OnSurvivalStatsChanged?.Invoke();
+            HideDeathUI();
             OnPlayerRespawned?.Invoke();
 
             // Перезапускаем корутину потребления (её мог остановить OnPlayerDeath)
             StartCoroutine(UpdateSurvivalStats());
+        }
+
+        private void ShowDeathUI()
+        {
+            if (DeathScreenManager.Instance != null)
+                DeathScreenManager.Instance.Show();
+        }
+
+        private void HideDeathUI()
+        {
+            if (DeathScreenManager.Instance != null)
+                DeathScreenManager.Instance.Hide();
         }
 
         /// <summary>

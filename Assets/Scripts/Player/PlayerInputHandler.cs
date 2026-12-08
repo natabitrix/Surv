@@ -36,17 +36,28 @@ namespace Assets.Scripts.Player
         public bool hideTool;
 
         private PlayerController _playerController;
+
+        /// <summary>
+        /// Закэшированный PlayerController этого объекта (не LocalPlayer!).
+        /// Нужен для сравнения с PlayerController.LocalPlayer в мультиплеере,
+        /// когда в одном процессе несколько игроков (редактор: хост + клиент).
+        /// </summary>
+        private PlayerController _self;
+
         private PauseManager _pauseManager;
         private PanelsUIController _panelsUIController;
 
-        [SerializeField] private InputActionReference _fireAction;
-        [SerializeField] private InputActionReference _interactAction;
-        [SerializeField] private InputActionReference _targetInventoryAction;
+        // === Рантайм-действия из playerInput.actions (клон, свой у каждого игрока) ===
+        // НЕ InputActionReference: тот указывает на общий ассет-исходник,
+        // из-за чего подписки/Enable/Disable были бы глобальными на всех игроков.
+        private InputAction _fireActionRuntime;
+        private InputAction _interactActionRuntime;
+        private InputAction _targetInventoryActionRuntime;
+
         [SerializeField] private float _fireRepeatDelay = 0.4f;
         [SerializeField] private float _fireRepeatInterval = 0.1f;
         [SerializeField] private float _holdingRepeatDelay = 0.4f;
         [SerializeField] private float _holdingRepeatInterval = 0.1f;
-
 
         // События для Interact/Fire
         public event Action OnInteractPressed;
@@ -72,46 +83,69 @@ namespace Assets.Scripts.Player
 
         /// <summary>
         /// ДОБАВЛЕНО (Шаг 3.7c): болванчик (не LocalPlayer) не должен реагировать на ввод.
+        /// Сравниваем закэшированный _self с PlayerController.LocalPlayer.
+        /// Без GetComponent — он бросает MissingReferenceException на уничтоженном объекте.
         /// </summary>
         private bool IsLocalPlayer()
         {
-            var pc = GetComponent<PlayerController>();
-            return pc != null && pc == PlayerController.LocalPlayer;
+            return _self != null && _self == PlayerController.LocalPlayer;
         }
 
         private void Awake()
         {
+            _self = GetComponent<PlayerController>();
             _hotbarCoroutines = new Coroutine[10];
             _hotbarActions = new InputAction[10];
         }
 
+        /// <summary>
+        /// Инициализация: проверка, что это локальный игрок, поиск действий
+        /// в клоне playerInput.actions и подписка на них.
+        /// Подписка вынесена из OnEnable, потому что OnEnable вызывается ДО Start,
+        /// а FindAction доступен только после инициализации PlayerInput.
+        /// </summary>
         private void Start()
         {
-            
             _playerController = PlayerController.LocalPlayer;
 
-            // Если LocalPlayer еще не назначен, значит это не наш игрок (или порядок Awake такой)
-            if (_playerController == null)
+            // Если LocalPlayer еще не назначен, значит это не наш игрок (или порядок Awake такой).
+            // Дополнительно: в редакторе хост и клиент живут в одном процессе,
+            // поэтому _self != LocalPlayer для второго игрока — не подписываемся.
+            if (_self == null || _self != PlayerController.LocalPlayer)
             {
-                // Для второго игрока это нормально, так как он отключен
-                Debug.LogWarning($"[PlayerInputHandler] LocalPlayer is null in Awake for {gameObject.name}. Skipping initialization.", this);
+                Debug.LogWarning($"[PlayerInputHandler] Not local player in Start for {gameObject.name}. Skipping initialization.", this);
                 return;
             }
 
-            // Инициализация ссылок на действия хотбара
-            var playerInput = _playerController.GetComponent<PlayerInput>();
-            if (playerInput != null)
+            // Инициализация ссылок на действия хотбара и остальные действия
+            // из КЛОНА playerInput.actions (свой у каждого игрока).
+            var playerInput = _self.GetComponent<PlayerInput>();
+            if (playerInput == null || playerInput.actions == null)
             {
-                for (int i = 0; i < 10; i++)
-                {
-                    // Ожидаем имена действий: Hotbar1, Hotbar2, ... Hotbar10
-                    string actionName = $"Hotbar{i + 1}";
-                    _hotbarActions[i] = playerInput.actions.FindAction(actionName);
+                Debug.LogError($"[PlayerInputHandler] PlayerInput/actions is NULL on {gameObject.name}.", this);
+                return;
+            }
 
-                    if (_hotbarActions[i] == null)
-                    {
-                        Debug.LogWarning($"[PlayerInputHandler] Action '{actionName}' not found. Check your .inputactions file.");
-                    }
+            _fireActionRuntime            = playerInput.actions.FindAction("Attack");
+            _interactActionRuntime        = playerInput.actions.FindAction("Interact");
+            _targetInventoryActionRuntime = playerInput.actions.FindAction("TargetInventory");
+
+            if (_fireActionRuntime == null)
+                Debug.LogWarning("[PlayerInputHandler] Action 'Attack' not found in playerInput.actions.", this);
+            if (_interactActionRuntime == null)
+                Debug.LogWarning("[PlayerInputHandler] Action 'Interact' not found in playerInput.actions.", this);
+            if (_targetInventoryActionRuntime == null)
+                Debug.LogWarning("[PlayerInputHandler] Action 'TargetInventory' not found in playerInput.actions.", this);
+
+            for (int i = 0; i < 10; i++)
+            {
+                // Ожидаем имена действий: Hotbar1, Hotbar2, ... Hotbar10
+                string actionName = $"Hotbar{i + 1}";
+                _hotbarActions[i] = playerInput.actions.FindAction(actionName);
+
+                if (_hotbarActions[i] == null)
+                {
+                    Debug.LogWarning($"[PlayerInputHandler] Action '{actionName}' not found. Check your .inputactions file.");
                 }
             }
 
@@ -122,75 +156,80 @@ namespace Assets.Scripts.Player
             _pauseManager = PauseManager.Instance;
             if (_pauseManager == null)
                 Debug.LogError($"[PlayerInputHandler] PauseManager is NULL!", this);
+
+            SubscribeInput();
         }
 
-        private void OnEnable()
+        /// <summary>
+        /// Подписка на рантайм-действия клона playerInput.actions.
+        /// Enable/Disable НЕ трогаем — этим управляет PlayerInput при спавне/деспавне.
+        /// </summary>
+        private void SubscribeInput()
         {
-            if (_interactAction != null && _interactAction.action != null)
+            if (_interactActionRuntime != null)
             {
-                _interactAction.action.Enable();
-                _interactAction.action.started += OnInteractStarted;
-                _interactAction.action.canceled += OnInteractCanceled;
+                _interactActionRuntime.started  += OnInteractStarted;
+                _interactActionRuntime.canceled += OnInteractCanceled;
             }
 
-            if (_targetInventoryAction != null && _targetInventoryAction.action != null)
+            if (_targetInventoryActionRuntime != null)
             {
-                _targetInventoryAction.action.Enable();
-                _targetInventoryAction.action.started += OnTargetInventoryStarted;
-                _targetInventoryAction.action.canceled += OnTargetInventoryCanceled;
+                _targetInventoryActionRuntime.started  += OnTargetInventoryStarted;
+                _targetInventoryActionRuntime.canceled += OnTargetInventoryCanceled;
             }
 
-            if (_fireAction != null && _fireAction.action != null)
+            if (_fireActionRuntime != null)
             {
-                _fireAction.action.Enable();
-                _fireAction.action.started += OnFireStarted;
-                _fireAction.action.canceled += OnFireCanceled;
-            }
-
-
-            // Включаем действия хотбара
-            if (_hotbarActions != null)
-            {
-                foreach (var action in _hotbarActions)
-                {
-                    if (action != null) action.Enable();
-                }
+                _fireActionRuntime.started  += OnFireStarted;
+                _fireActionRuntime.canceled += OnFireCanceled;
             }
         }
 
-        private void OnDisable()
+        /// <summary>
+        /// Безусловная отписка от рантайм-действий.
+        /// Вызывается из OnDestroy (вызывается всегда, даже если OnDisable пропущен).
+        /// Раньше отписка была в OnDisable с ранним return по IsLocalPlayer() —
+        /// из-за этого уничтоженный объект оставался подписанным на InputAction
+        /// и получал MissingReferenceException.
+        /// </summary>
+        private void UnsubscribeInput()
         {
-            // ПРАВКА (11c-7): Не отключаем Actions, если это не LocalPlayer.
-            // Иначе смерть болванчика отключит ввод для всех игроков.
-            if (!IsLocalPlayer()) return;
+            if (_interactActionRuntime != null)
+            {
+                _interactActionRuntime.started  -= OnInteractStarted;
+                _interactActionRuntime.canceled -= OnInteractCanceled;
+            }
 
-            _interactAction.action.Disable();
-            _interactAction.action.started -= OnInteractStarted;
-            _interactAction.action.canceled -= OnInteractCanceled;
+            if (_targetInventoryActionRuntime != null)
+            {
+                _targetInventoryActionRuntime.started  -= OnTargetInventoryStarted;
+                _targetInventoryActionRuntime.canceled -= OnTargetInventoryCanceled;
+            }
 
-            _targetInventoryAction.action.Disable();
-            _targetInventoryAction.action.started -= OnTargetInventoryStarted;
-            _targetInventoryAction.action.canceled -= OnTargetInventoryCanceled;
-
-            _fireAction.action.Disable();
-            _fireAction.action.started -= OnFireStarted;
-            _fireAction.action.canceled -= OnFireCanceled;
+            if (_fireActionRuntime != null)
+            {
+                _fireActionRuntime.started  -= OnFireStarted;
+                _fireActionRuntime.canceled -= OnFireCanceled;
+            }
 
             StopRepeatFire();
             StopRepeatInteract();
             StopAllHotbarRepeats();
+        }
 
-            foreach (var action in _hotbarActions)
-            {
-                if (action != null) action.Disable();
-            }
-
+        private void OnDestroy()
+        {
+            UnsubscribeInput();
         }
 
         #region Interact & Fire Logic (Existing)
 
+        /// <summary>
+        /// Старт взаимодействия (E). Игнорируется для не-LocalPlayer и мёртвого игрока.
+        /// </summary>
         private void OnInteractStarted(InputAction.CallbackContext context)
         {
+            if (this == null || !isActiveAndEnabled) return;
             if (!IsLocalPlayer()) return;
 
             // ПРАВКА (11c-6): Если игрок мертв — игнорируем ввод
@@ -200,18 +239,25 @@ namespace Assets.Scripts.Player
             OnInteractPressed.Invoke();
             TriggerInteract();
             _repeatInteractCoroutine = StartCoroutine(RepeatInteract());
-
         }
 
+        /// <summary>
+        /// Конец взаимодействия (E отпущена).
+        /// </summary>
         private void OnInteractCanceled(InputAction.CallbackContext context)
         {
+            if (this == null || !isActiveAndEnabled) return;
             if (!IsLocalPlayer()) return;
             StopRepeatInteract();
             OnInteractStopPressed?.Invoke();
         }
 
+        /// <summary>
+        /// Старт взаимодействия с инвентарём цели (F). Игнорируется для не-LocalPlayer и мёртвого игрока.
+        /// </summary>
         private void OnTargetInventoryStarted(InputAction.CallbackContext context)
         {
+            if (this == null || !isActiveAndEnabled) return;
             if (!IsLocalPlayer()) return;
 
             // ПРАВКА (11c-6): Если игрок мертв — игнорируем ввод
@@ -225,7 +271,10 @@ namespace Assets.Scripts.Player
         {
         }
 
-
+        /// <summary>
+        /// Повтор взаимодействия при удержании E (с задержкой и интервалом).
+        /// Блокируется, если открыто радиальное меню или пауза.
+        /// </summary>
         private IEnumerator RepeatInteract()
         {
             yield return new WaitForSeconds(_holdingRepeatDelay);
@@ -265,22 +314,33 @@ namespace Assets.Scripts.Player
             }
         }
 
-
         // === FIRE ===
+
+        /// <summary>
+        /// Старт стрельбы/атаки (ЛКМ). Запускает повтор при удержании.
+        /// </summary>
         private void OnFireStarted(InputAction.CallbackContext context)
         {
+            if (this == null || !isActiveAndEnabled) return;
             if (!IsLocalPlayer()) return;
             TriggerFire();
             _repeatFireCoroutine = StartCoroutine(RepeatFire());
         }
 
+        /// <summary>
+        /// Конец стрельбы/атаки (ЛКМ отпущена).
+        /// </summary>
         private void OnFireCanceled(InputAction.CallbackContext context)
         {
+            if (this == null || !isActiveAndEnabled) return;
             if (!IsLocalPlayer()) return;
             StopRepeatFire();
             OnFireEnded?.Invoke();
         }
 
+        /// <summary>
+        /// Повтор стрельбы при удержании ЛКМ.
+        /// </summary>
         private IEnumerator RepeatFire()
         {
             yield return new WaitForSeconds(_fireRepeatDelay);
@@ -305,9 +365,11 @@ namespace Assets.Scripts.Player
             }
         }
 
-
         #endregion
 
+        /// <summary>
+        /// Основной Update: фильтр ввода (UI/пауза/смерть), атака и хотбар.
+        /// </summary>
         private void Update()
         {
             if (!IsLocalPlayer()) return;
@@ -344,9 +406,12 @@ namespace Assets.Scripts.Player
             HandleHotbarInput();
         }
 
+        /// <summary>
+        /// Обработка нажатий/удержания хотбара (1-0). Блокируется при паузе,
+        /// останавливает повторные корутины. Игнорируется для мёртвого игрока.
+        /// </summary>
         private void HandleHotbarInput()
         {
-
             if (_isPauseOpened)
             {
                 // ПРАВКА (11c-6): Если игрок мертв — игнорируем ввод
@@ -383,6 +448,9 @@ namespace Assets.Scripts.Player
             }
         }
 
+        /// <summary>
+        /// Повтор использования слота хотбара при удержании клавиши.
+        /// </summary>
         private IEnumerator RepeatHotbarUse(int slotIndex)
         {
             // Ждем начальную задержку перед повтором
@@ -398,6 +466,9 @@ namespace Assets.Scripts.Player
             _hotbarCoroutines[slotIndex] = null;
         }
 
+        /// <summary>
+        /// Вызывает событие нажатия слота хотбара (подписан HotbarUI).
+        /// </summary>
         private void FireHotbarEvent(int slotIndex)
         {
             if (!IsLocalPlayer()) return;
@@ -466,14 +537,11 @@ namespace Assets.Scripts.Player
         public bool GetTurnLeft() => turnLeft;
         public bool GetTurnRight() => turnRight;
 
-
         /// <summary>
         /// Принудительно сбросить состояние «E зажата».
         /// Вызывать при клике по Action-кнопке радиального меню, чтобы
         /// «унаследованное» удержание не провалилось в UI.
         /// </summary>
-
-
         public void ForceResetInteract()
         {
             // Debug.Log("ForceResetInteract");

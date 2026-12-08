@@ -60,14 +60,26 @@ namespace Assets.Scripts.Creatures.Taming
         /// <summary>
         /// Регистрирует нокаутнутое или прирученное существо.
         /// </summary>
-        public string RegisterCreature(GameObject creatureGO, string ownerPlayerId = "world")
+        public string RegisterCreature(GameObject creatureGO, string ownerPlayerId)
         {
             var creature = creatureGO.GetComponent<Creature>();
-            if (creature == null || creature.Data == null) { Debug.LogError("[TamingManager] Нет Creature/Data!"); return null; }
+            if (creature == null || creature.Data == null)
+            {
+                Debug.LogError("[TamingManager] Нет Creature/Data!");
+                return null;
+            }
+
+            // Если владелец не указан, а существо приручено — это ошибка, но не блокируем регистрацию
+            if (string.IsNullOrEmpty(ownerPlayerId) && creature.tamed)
+            {
+                Debug.LogWarning($"[TamingManager] Прирученное существо {creature.creatureId} регистрируется без ownerPlayerId!");
+            }
 
             string instanceId = Guid.NewGuid().ToString();
-            var saveData = BuildSaveData(instanceId, creature, ownerPlayerId);
+            // Обновляем ownerPlayerId в самом существе для актуальности
+            creature.ownerPlayerId = ownerPlayerId;
 
+            var saveData = BuildSaveData(instanceId, creature, ownerPlayerId);
             SaveToDisk(saveData);
             _loadedCreatures[instanceId] = creatureGO;
 
@@ -78,7 +90,7 @@ namespace Assets.Scripts.Creatures.Taming
         /// <summary>
         /// Обновляет сохранение существа.
         /// </summary>
-        public void UpdateSave(string instanceId, string ownerPlayerId = "world")
+        public void UpdateSave(string instanceId, string ownerPlayerId)
         {
             if (string.IsNullOrEmpty(instanceId)) return;
             if (!_loadedCreatures.TryGetValue(instanceId, out var creatureGO)) return;
@@ -344,7 +356,7 @@ namespace Assets.Scripts.Creatures.Taming
                 // Если существо мертво — не сохраняем (файл уже удалён в Die)
                 if (creature.IsDead()) continue;
 
-                var data = BuildSaveData(id, creature, "player_001");
+                var data = BuildSaveData(id, creature, creature.ownerPlayerId);
                 SaveToDisk(data);
             }
 

@@ -25,8 +25,6 @@ namespace Assets.Scripts.UI
         [Tooltip("Опционально: затемняющий оверлей внутри Canvas.")]
         [SerializeField] private GameObject _fullOverlay;
 
-        // [Header("Ссылки")]
-        // [SerializeField] private PlayerController _playerController;
         private PlayerController _playerController => PlayerController.LocalPlayer;
 
         [Header("Сцены")]
@@ -40,6 +38,7 @@ namespace Assets.Scripts.UI
             if (Instance != null && Instance != this)
             {
                 Destroy(gameObject);
+                Debug.LogWarning($"DeathScreenManager Destroyed!");
                 return;
             }
             Instance = this;
@@ -62,6 +61,8 @@ namespace Assets.Scripts.UI
 
             if (_deathCanvas != null) _deathCanvas.SetActive(true);
             if (_fullOverlay != null) _fullOverlay.SetActive(true);
+
+            PauseManager.Instance?.ResumeFromPause();
 
             SetRealPause(true);
             SetCursorVisible(true);

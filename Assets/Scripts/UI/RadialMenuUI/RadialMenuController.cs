@@ -56,6 +56,7 @@ namespace Assets.Scripts.UI.RadialMenuUI
             if (Instance != null && Instance != this)
             {
                 Destroy(gameObject);
+                Debug.LogWarning($"RadialMenuController Destroyed!");
                 return;
             }
             Instance = this;

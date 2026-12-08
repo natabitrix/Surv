@@ -1,6 +1,7 @@
 // Assets/Scripts/Interactables/Gatherable.cs
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
+using Assets.Scripts.Player;
 using UnityEngine;
 
 namespace Assets.Scripts.Interactables
@@ -45,7 +46,7 @@ namespace Assets.Scripts.Interactables
             int toGive = Mathf.Min(amountPerGather, maxGatherAmount - _currentGathered);
             _currentGathered += toGive;
 
-            GiveResource(toGive);
+            GiveResource(toGive, context.PlayerInteraction);
 
             // Обновляем визуал (опционально)
             if (_currentGathered >= maxGatherAmount)
@@ -60,17 +61,16 @@ namespace Assets.Scripts.Interactables
             }
         }
 
-        private void GiveResource(int amount)
+        private void GiveResource(int amount, PlayerInteraction playerInteraction)
         {
             if (item == null || amount <= 0) return;
 
-            var player = GameObject.FindGameObjectWithTag("Player");
-            if (player == null) return;
-
-            var pickupHandler = player.GetComponent<ItemHandler>();
-            if (pickupHandler != null)
+            if (amount <= 0 || item == null) return;
+            
+            var handler = playerInteraction?.GetComponent<ItemHandler>();
+            if (handler != null)
             {
-                pickupHandler.PickupItem(item, amount);
+                handler.PickupItem(item, amount);
             }
         }
     }

@@ -15,7 +15,7 @@ namespace Assets.Scripts.Items
         {
             // Получаем компонент с этого же объекта (игрока)
             _playerProgress = GetComponent<PlayerProgress>();
-            
+
             // Если по какой-то причине его нет, пробуем найти у LocalPlayer (как запасной вариант)
             if (_playerProgress == null && PlayerController.LocalPlayer != null)
             {
@@ -27,10 +27,21 @@ namespace Assets.Scripts.Items
                 Debug.LogError("[ItemHandler] PlayerProgress not found!", this);
             }
         }
-        
+
         public bool PickupItem(Item item, int amount = 1, float durability = -2f)
         {
             if (item == null) return false;
+
+            // В мультиплеере только владелец может менять свой инвентарь
+            if (SessionMode.IsMultiplayer && PlayerController.LocalPlayer != null)
+            {
+                var myProgress = PlayerController.LocalPlayer.GetComponent<PlayerProgress>();
+                if (myProgress != _playerProgress)
+                {
+                    Debug.LogWarning("[ItemHandler] PickupItem вызван не для локального игрока — игнорируем.");
+                    return false;
+                }
+            }
 
             int added = _playerProgress.AddItemToPlayerInventory(item, amount, durability);
 
@@ -80,7 +91,7 @@ namespace Assets.Scripts.Items
             {
                 WorldManager.Instance.UnregisterStructure(obj);
             }
-            
+
             Destroy(obj);
 
             if (_playerProgress != null)

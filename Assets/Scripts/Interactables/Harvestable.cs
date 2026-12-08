@@ -69,7 +69,7 @@ namespace Assets.Scripts.Interactables
 
                 if (amount > 0)
                 {
-                    GiveResource(drop.item, amount);
+                    GiveResource(drop.item, amount, context.PlayerInteraction);
                 }
             }
 
@@ -125,17 +125,14 @@ namespace Assets.Scripts.Interactables
 
         // === Вспомогательные методы ===
 
-        private void GiveResource(Item item, int amount)
+        private void GiveResource(Item item, int amount, PlayerInteraction playerInteraction)
         {
-            if (amount <= 0) return;
+            if (amount <= 0 || item == null) return;
 
-            var player = GameObject.FindGameObjectWithTag("Player");
-            if (player == null) return;
-
-            var pickupHandler = player.GetComponent<ItemHandler>();
-            if (pickupHandler != null)
+            var handler = playerInteraction?.GetComponent<ItemHandler>();
+            if (handler != null)
             {
-                pickupHandler.PickupItem(item, amount);
+                handler.PickupItem(item, amount);
             }
         }
 

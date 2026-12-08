@@ -10,6 +10,8 @@ using Unity.Collections;
 using UnityEngine.UIElements;
 using System.Collections.Generic;
 using Assets.Scripts.Player;
+using Unity.Netcode;
+using Assets.Scripts.Player.Profile;
 
 namespace Assets.Scripts.Core
 {
@@ -60,12 +62,15 @@ namespace Assets.Scripts.Core
             Instance = this;
             // НЕ создаём менеджеры здесь. GameAssets может быть ещё не готов
             // (порядок Awake в Unity не гарантирован между объектами).
+
+            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: WorldBootstrap Awake");
         }
 
         private void Start()
         {
             if (_isBootstrapped) return;
             _isBootstrapped = true;
+            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: WorldBootstrap Start");
             StartCoroutine(BootstrapRoutine());
         }
 
@@ -92,9 +97,36 @@ namespace Assets.Scripts.Core
             // 2. Создаём сценовые менеджеры — теперь GameAssets гарантированно есть.
             CreateWorldManagers();
 
+
+            // === НОВОЕ: Проверка режима и спавн игрока ===
+            bool isMultiplayer = NetworkManager.Singleton != null &&
+                                 (NetworkManager.Singleton.IsHost || NetworkManager.Singleton.IsClient);
+
+            if (!isMultiplayer)
+            {
+                Debug.Log("[WorldBootstrap] Режим: Синглплеер. Спавн игрока вручную.");
+                SpawnLocalPlayerManual();
+            }
+            else
+            {
+                Debug.Log("[WorldBootstrap] Режим: Мультиплеер. Ожидание спавна от NGO.");
+            }
+
             // 3. Ждём PlayerController — он регистрируется в PlayerProgress из PlayerController.Awake.
+            // while (PlayerController.LocalPlayer == null)
+            //     yield return null;
+            // === Ожидание LocalPlayer (работает для обоих режимов) ===
+            float timer = 0f;
             while (PlayerController.LocalPlayer == null)
+            {
+                timer += Time.deltaTime;
+                if (timer > 5f)
+                {
+                    Debug.LogError("[WorldBootstrap] LocalPlayer не появился за 5 секунд!");
+                    yield break;
+                }
                 yield return null;
+            }
 
             var playerController = PlayerController.LocalPlayer;
             yield return null; // дать PlayerController.Start() выполниться
@@ -126,6 +158,43 @@ namespace Assets.Scripts.Core
 
             yield return null;
             lsm.StartLoading();
+        }
+
+        private void SpawnLocalPlayerManual()
+        {
+            // 1. Находим префаб игрока. 
+            // Можно взять его из NetworkManager (он там всё равно лежит) или назначить в инспектор.
+            GameObject playerPrefab = NetworkManager.Singleton?.NetworkConfig?.PlayerPrefab;
+
+            if (playerPrefab == null)
+            {
+                Debug.LogError("[WorldBootstrap] PlayerPrefab не найден в NetworkManager!");
+                return;
+            }
+
+            // 2. Инстанцируем
+            Vector3 spawnPos = new Vector3(140f, 15f, 0f); // Дефолтная точка или из настроек
+            GameObject playerGO = Instantiate(playerPrefab, spawnPos, Quaternion.identity);
+
+            // 3. Назначаем LocalPlayer
+            var pc = playerGO.GetComponent<PlayerController>();
+            if (pc != null)
+            {
+                // В сингле этот игрок всегда локальный
+                // БЫЛО: pc.SetPlayerId("player_single", true);
+                string id = LocalProfile.HasCharacter ? LocalProfile.CharacterId : "player_001";
+                pc.SetPlayerId(id, true);
+
+                // Важно: отключаем сетевые компоненты, если они есть на префабе, чтобы не было ошибок
+                var netObj = playerGO.GetComponent<Unity.Netcode.NetworkObject>();
+                if (netObj != null)
+                {
+                    // В сингле NetworkObject не должен быть активен/зарегистрирован, 
+                    // но если он просто висит disabled - ок.
+                    // Лучше вообще удалить его в сингле, если он мешает.
+                    Destroy(netObj);
+                }
+            }
         }
 
         /// <summary>

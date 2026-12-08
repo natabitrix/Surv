@@ -27,7 +27,7 @@ namespace Assets.Scripts.Crafting
                 yield return null;
 
             var localPlayer = PlayerController.LocalPlayer;
-            _inventoryManager = localPlayer.GetComponent<InventoryManager>();
+            // _inventoryManager = localPlayer.GetComponent<InventoryManager>();
             _progress = localPlayer.GetComponent<PlayerProgress>();
 
             if (_progress == null)
@@ -35,7 +35,8 @@ namespace Assets.Scripts.Crafting
                 Debug.LogError("[EngramUI] Не удалось получить PlayerProgress!");
                 yield break;
             }
-
+            
+            _inventoryManager = _progress.inventoryManager;
             _engramData = _progress.engramData;
 
             // УДАЛЕНО (Шаг 3.3): _progress.OnPlayerLoaded += RebuildUI;

@@ -34,7 +34,12 @@ namespace Assets.Scripts.UI
 
         private void Awake()
         {
-            if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+            if (Instance != null && Instance != this) { 
+                Destroy(gameObject); 
+                Debug.LogWarning($"DamageNumberPool Destroyed!");
+                return; 
+            }
+
             Instance = this;
 
             if (_canvasRoot == null)

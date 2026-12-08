@@ -12,6 +12,7 @@ using UnityEngine.SceneManagement;
 using Assets.Scripts.UI.Notifications;
 using System;
 using Assets.Scripts.Core;
+using Assets.Scripts.Player.Profile;
 
 namespace Assets.Scripts.Player
 {
@@ -119,58 +120,57 @@ namespace Assets.Scripts.Player
         private Vector3 _lastKnownPlayerPosition;
         private Quaternion _lastKnownPlayerRotation;
         private bool _hasLastKnownPosition = false;
+        private bool _identityReady = false;   // персонаж подтверждён, можно грузить/писать
 
         private void Awake()
         {
-            // ДОБАВЛЕНО (Шаг 3.1): регистрация per-player
-            if (_progressByPlayerId.ContainsKey(_playerId))
-            {
-                // Debug.LogError($"[PlayerProgress] Дубликат playerId '{_playerId}'! Второй экземпляр будет игнорироваться.");
-                // Пункт 1: в мультиплеере все инстансы стартуют с одинаковым
-                // дефолтным _playerId из префаба, поэтому это не ошибка —
-                // настоящий id придёт из PlayerNetworkIdentity.OnNetworkSpawn.
-                Debug.LogWarning($"[PlayerProgress] playerId '{_playerId}' уже занят — id будет переопределён при сетевом спавне.");
-            }
-            // else
-            // {
-            //     _progressByPlayerId[_playerId] = this;
-            // }
-
             StatConfigManager.Initialize();
             InitializeLevelTable();
             InitializeStats();
-            LoadData();
+
+            // Сингл: id берём сразу из локального профиля.
+            // Мультиплеер: ждём SetPlayerId из PlayerNetworkIdentity.
+            if (!SessionMode.IsMultiplayer && LocalProfile.HasCharacter)
+            {
+                _playerId = LocalProfile.CharacterId;
+                _identityReady = true;
+                RegisterInRegistry();
+                LoadData();
+            }
+            // иначе — НИЧЕГО не грузим и не сохраняем до SetPlayerId
         }
 
         private IEnumerator Start()
         {
-
-            // ДОБАВЛЕНО (Шаг 3.1b): если engramData пуст (GameAssets не был готов в Awake) —
-            // доинициализировать, когда GameAssets точно готов.
-            if (engramData != null && engramData.slots != null && engramData.slots.Count == 0)
+            if (_identityReady)
             {
-                engramData.InitializeFromDatabase(GameAssets.Instance?.RecipeDatabase);
-                UpdateEngramAvailability();
-                // уведомить хаб, что энграммы появились
-                InventoryEventsHub.Instance?.Notify(InventoryChangeKind.Engrams);
-            }
-
-            // ДОБАВЛЕНО (фикс): если инвентарь не загрузился в Awake (itemDb == null) — доинициализировать
-            if (GameAssets.Instance != null && _loadedSaveData != null)
-            {
-                var itemDb = GameAssets.Instance.ItemDatabase;
-                if (itemDb != null)
+                // ДОБАВЛЕНО (Шаг 3.1b): если engramData пуст (GameAssets не был готов в Awake) —
+                // доинициализировать, когда GameAssets точно готов.
+                if (engramData != null && engramData.slots != null && engramData.slots.Count == 0)
                 {
-                    // Если слоты пустые, но в сейве были предметы — перезагрузить
-                    bool hotbarEmpty = hotbarInventoryData == null || hotbarInventoryData.slots.TrueForAll(s => s.IsEmpty);
-                    bool mainEmpty = mainInventoryData == null || mainInventoryData.slots.TrueForAll(s => s.IsEmpty);
-                    bool saveHadItems = (_loadedSaveData.hotbar?.slots?.Length > 0) || (_loadedSaveData.mainInventory?.slots?.Length > 0);
+                    engramData.InitializeFromDatabase(GameAssets.Instance?.RecipeDatabase);
+                    UpdateEngramAvailability();
+                    // уведомить хаб, что энграммы появились
+                    InventoryEventsHub.Instance?.Notify(InventoryChangeKind.Engrams);
+                }
 
-                    if ((hotbarEmpty || mainEmpty) && saveHadItems)
+                // ДОБАВЛЕНО (фикс): если инвентарь не загрузился в Awake (itemDb == null) — доинициализировать
+                if (GameAssets.Instance != null && _loadedSaveData != null)
+                {
+                    var itemDb = GameAssets.Instance.ItemDatabase;
+                    if (itemDb != null)
                     {
-                        hotbarInventoryData?.FromSerializable(_loadedSaveData.hotbar, itemDb.ItemLookup);
-                        mainInventoryData?.FromSerializable(_loadedSaveData.mainInventory, itemDb.ItemLookup);
-                        InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
+                        // Если слоты пустые, но в сейве были предметы — перезагрузить
+                        bool hotbarEmpty = hotbarInventoryData == null || hotbarInventoryData.slots.TrueForAll(s => s.IsEmpty);
+                        bool mainEmpty = mainInventoryData == null || mainInventoryData.slots.TrueForAll(s => s.IsEmpty);
+                        bool saveHadItems = (_loadedSaveData.hotbar?.slots?.Length > 0) || (_loadedSaveData.mainInventory?.slots?.Length > 0);
+
+                        if ((hotbarEmpty || mainEmpty) && saveHadItems)
+                        {
+                            hotbarInventoryData?.FromSerializable(_loadedSaveData.hotbar, itemDb.ItemLookup);
+                            mainInventoryData?.FromSerializable(_loadedSaveData.mainInventory, itemDb.ItemLookup);
+                            InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
+                        }
                     }
                 }
             }
@@ -182,7 +182,6 @@ namespace Assets.Scripts.Player
             ShowLevelUpNote(playSound: false);
             OnPlayerLoaded?.Invoke();
         }
-
 
         private void LateUpdate()
         {
@@ -203,32 +202,30 @@ namespace Assets.Scripts.Player
         public void SetPlayerId(string playerId)
         {
             if (string.IsNullOrEmpty(playerId)) return;
-            if (_playerId == playerId) return;
+            if (_identityReady && _playerId == playerId) return;
 
-            // снять старую регистрацию (в Awake мы уже зарегистрировались по дефолтному id)
-            if (!string.IsNullOrEmpty(_playerId) &&
-                _progressByPlayerId.TryGetValue(_playerId, out var old) && old == this)
-            {
+            if (_progressByPlayerId.TryGetValue(_playerId, out var old) && old == this)
                 _progressByPlayerId.Remove(_playerId);
-            }
 
             _playerId = playerId;
+            _identityReady = true;
+            RegisterInRegistry();
 
-            if (_progressByPlayerId.ContainsKey(_playerId))
-            {
-                Debug.LogError($"[PlayerProgress] Дубликат playerId '{_playerId}'! Второй экземпляр будет игнорироваться.");
-            }
-            else
-            {
-                _progressByPlayerId[_playerId] = this;
-            }
-
-            // перечитываем данные уже из своего файла Player_<playerId>.save
             _isNewPlayer = false;
             _loadedSaveData = null;
             LoadData();
             OnPlayerLoaded?.Invoke();
             InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
+        }
+
+        private void RegisterInRegistry()
+        {
+            if (_progressByPlayerId.ContainsKey(_playerId))
+            {
+                Debug.LogError($"[PlayerProgress] Дубликат playerId '{_playerId}'!");
+                return;
+            }
+            _progressByPlayerId[_playerId] = this;
         }
 
         void LoadData()
@@ -298,6 +295,13 @@ namespace Assets.Scripts.Player
             {
                 _isNewPlayer = true;
                 hotbarSlotMap = new Dictionary<string, int>();
+
+                // СБРОС к дефолту — иначе унаследуем данные от предыдущего LoadData()
+                _level = 1;
+                _experience = 0f;
+                _engramPoints = 0;
+                _statLevels = new Dictionary<StatType, int>();
+
                 InitializeStats();
                 _engramPoints = 0;
                 UpdateEngramAvailability();
@@ -368,11 +372,18 @@ namespace Assets.Scripts.Player
         /// </summary>
         public PlayerSaveData GetLoadedSaveData() => _loadedSaveData;
 
-
         public void RegisterPlayerController(PlayerController pc)
         {
             _playerController = pc;
             ApplyData();
+
+            // ДОБАВИТЬ: если сейв уже загружен — перезагрузить статы выживания
+            if (_loadedSaveData != null)
+            {
+                var survival = pc.GetComponent<PlayerSurvivalSystem>();
+                if (survival != null)
+                    survival.LoadFrom(_loadedSaveData);
+            }
         }
 
         public void RegisterInventoryManager(InventoryManager manager)
@@ -432,6 +443,16 @@ namespace Assets.Scripts.Player
         public float GetRates()
         {
             return RATE;
+        }
+
+        /// <summary>
+        /// Множитель скорости движения от стата MovementSpeed.
+        /// Каждое очко = +10% (RATE). lvl=0 → 1.0 (100%), lvl=10 → 2.0 (200%).
+        /// </summary>
+        public float GetMovementSpeedMultiplier()
+        {
+            int lvl = GetStatLevel(StatType.MovementSpeed);
+            return 1f + lvl * RATE;
         }
 
         public void ShowLevelUpNote(bool playSound = true)
@@ -690,6 +711,8 @@ namespace Assets.Scripts.Player
 
         public void Save(string noteFrom = "")
         {
+            if (!_identityReady) return; // ← НОВОЕ: не пишем player_001.sav
+
             // ДОБАВЛЕНО (Пункт 9): на клиенте в мультиплеере не пишем на диск — только сервер
             if (SessionMode.IsMultiplayer && !SessionMode.IsServer)
                 return;
@@ -770,7 +793,7 @@ namespace Assets.Scripts.Player
             File.WriteAllText(path, json);
 
             // Debug.Log($"[PlayerProgress] Сохранено в {path}");
-            Debug.Log($"Сохранено из [{noteFrom}]");
+            // Debug.Log($"Сохранено из [{noteFrom}]");
 
         }
 

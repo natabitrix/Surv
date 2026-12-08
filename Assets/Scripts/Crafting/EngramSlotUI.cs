@@ -154,15 +154,22 @@ namespace Assets.Scripts.Crafting
                 return;
             }
 
-            var localInv = localPlayer.GetComponent<InventoryManager>();
-            if (localInv == null)
+            // var localInv = localPlayer.GetComponent<InventoryManager>();
+            // if (localInv == null)
+            // {
+            //     Debug.LogError("[EngramSlotUI] Не удалось получить InventoryManager!");
+            //     return;
+            // }
+
+            // var progress = localInv.Progress;
+            // if (progress == null) return;
+
+            var progress = localPlayer.GetComponent<PlayerProgress>();
+            if (progress == null)
             {
-                Debug.LogError("[EngramSlotUI] Не удалось получить InventoryManager!");
+                Debug.LogError("[EngramSlotUI] Не удалось получить PlayerProgress!");
                 return;
             }
-
-            var progress = localInv.Progress;
-            if (progress == null) return;
 
             // 1. Проверка: достигнут ли требуемый уровень?
             if (progress.Level < _data.recipe.requiredLevel)

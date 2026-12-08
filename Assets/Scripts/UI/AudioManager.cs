@@ -19,8 +19,7 @@ public class AudioManager : MonoBehaviour
             return;
         }
         _instance = this;
-        // DontDestroyOnLoad делает GameAssets (родитель).
-        // DontDestroyOnLoad(gameObject);
+        Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: AudioManager Awake");
 
         LoadSavedVolume();
         ApplyVolumeToAllSources();

@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEditor;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Text;
 
 namespace Assets.Scripts.EditorTools
 {
@@ -22,7 +23,7 @@ namespace Assets.Scripts.EditorTools
         // === COPY ===
         // ==========================================
 
-        [MenuItem("GameObject/Copy All Components %#C", false, 0)]
+        [MenuItem("GameObject/Copy All Components %#C", false, 1)]
         private static void CopyAllComponents(MenuCommand command)
         {
             // В контекстном меню GameObject (правый клик в Hierarchy)
@@ -32,7 +33,7 @@ namespace Assets.Scripts.EditorTools
             CopyFrom(go);
         }
 
-        [MenuItem("CONTEXT/Component/Copy All Components", false, 0)]
+        [MenuItem("CONTEXT/Component/Copy All Components", false, 2)]
         private static void CopyAllComponentsFromContext(MenuCommand command)
         {
             // В контекстном меню конкретного компонента (правый клик по компоненту)
@@ -41,6 +42,7 @@ namespace Assets.Scripts.EditorTools
 
             CopyFrom(comp.gameObject);
         }
+
 
         private static void CopyFrom(GameObject go)
         {

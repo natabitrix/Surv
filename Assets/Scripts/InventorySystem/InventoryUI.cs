@@ -30,14 +30,16 @@ namespace Assets.Scripts.InventorySystem
                 yield return null;
 
             var localPlayer = PlayerController.LocalPlayer;   // читаем ПОСЛЕ цикла
-            _inventoryManager = localPlayer.GetComponent<InventoryManager>();
             _progress = localPlayer.GetComponent<PlayerProgress>();
+            // _inventoryManager = localPlayer.GetComponent<InventoryManager>();
 
             if (_progress == null)
             {
                 Debug.LogError("[InventoryUI] Не удалось получить PlayerProgress!");
                 yield break;
             }
+
+            _inventoryManager = _progress.inventoryManager;
 
             // УДАЛЕНО (Шаг 3.1): _progress.OnPlayerLoaded += RefreshUI;
             // (хаб заменит это событие)
@@ -87,8 +89,10 @@ namespace Assets.Scripts.InventorySystem
         {
             while (PlayerController.LocalPlayer == null) yield return null;
             var lp = PlayerController.LocalPlayer;
-            _inventoryManager = lp.GetComponent<InventoryManager>();
             _progress = lp.GetComponent<PlayerProgress>();
+            // _inventoryManager = lp.GetComponent<InventoryManager>();
+            _inventoryManager = _progress.inventoryManager;
+            
             while (_progress == null || _progress.mainInventoryData == null) yield return null;
 
             // УДАЛЕНО (Шаг 3.1): Subscribe(); — подписка уже в OnEnable

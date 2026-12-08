@@ -38,6 +38,7 @@ namespace Assets.Scripts.InventorySystem
             if (Instance != null)
             {
                 Destroy(gameObject);
+                Debug.LogWarning($"ChestUIManager Destroyed!");
                 return;
             }
             Instance = this;
@@ -50,9 +51,27 @@ namespace Assets.Scripts.InventorySystem
         private static ChestUI GetChestUI()
         {
             var localPlayer = PlayerController.LocalPlayer;
-            if (localPlayer == null) return null;
+            if (localPlayer == null)
+            {
+                Debug.LogError("[ChestUIManager] Не удалось получить PlayerController!");
+                return null;
+            }
 
-            var inventoryManager = localPlayer.GetComponent<InventoryManager>();
+            var progress = localPlayer.GetComponent<PlayerProgress>();
+            if (progress == null)
+            {
+                Debug.LogError("[ChestUIManager] Не удалось получить PlayerProgress!");
+                return null;
+            }
+            
+            // var inventoryManager = localPlayer.GetComponent<InventoryManager>();
+            var inventoryManager = progress.inventoryManager;
+            if (inventoryManager == null)
+            {
+                Debug.LogError("[ChestUIManager] Не удалось получить InventoryManager!");
+                return null;
+            }
+
             return inventoryManager?.View?.ChestUI;
         }
 

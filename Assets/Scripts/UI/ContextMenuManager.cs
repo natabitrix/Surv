@@ -17,9 +17,11 @@ namespace Assets.Scripts.UI
 
         // === НАЗНАЧАТЬ В ИНСПЕКТОРЕ ===
         [Header("Ссылки на UI (создаются вручную в редакторе)")]
-        public Canvas contextMenuCanvas;     // Основной Canvas меню
-        public RectTransform Panel; // Панель фона (Panel)
-        public RectTransform contentPanel;    // Контейнер для кнопок (обычно пустой GameObject внутри Panel)
+        [SerializeField] private Canvas _contextMenuCanvas;     // Основной Canvas меню
+        [SerializeField] private Image _overlay;
+        [SerializeField] private RectTransform _panel; // Панель фона (_panel)
+        [SerializeField] private RectTransform _contentPanel;    // Контейнер для кнопок (обычно пустой GameObject внутри _panel)
+        public GameObject ContextMenuContentPanel => _contentPanel.gameObject;    // Контейнер для кнопок (обычно пустой GameObject внутри _panel)
 
         [Header("Префабы")]
         public GameObject menuItemButtonPrefab; // Префаб кнопки из папки Prefabs
@@ -40,6 +42,14 @@ namespace Assets.Scripts.UI
             else
             {
                 Destroy(gameObject);
+            }
+
+            if (_overlay != null)
+            {
+                if(_overlay.GetComponent<CloseOnOutsideClick>() == null)
+                {
+                    _overlay.gameObject.AddComponent<CloseOnOutsideClick>();
+                }
             }
         }
 
@@ -75,26 +85,25 @@ namespace Assets.Scripts.UI
             Instance.BuildAndShow();
         }
 
+        public void Hide()
+        {
+            _overlay.gameObject.SetActive(false);
+        }
 
         private Vector2 _menuPosition = Vector2.zero;
 
         void BuildAndShow()
         {
             // Активируем Canvas, если он неактивен
-            if (!contextMenuCanvas.gameObject.activeSelf)
+            if (!_overlay.gameObject.activeSelf)
             {
-                contextMenuCanvas.gameObject.SetActive(true);
+                _overlay.gameObject.SetActive(true);
             }
-            // if (!Panel.gameObject.activeSelf)
-            // {
-            //     Panel.gameObject.SetActive(true);
-            // }
-
 
             // Очистка
-            for (int i = contentPanel.childCount - 1; i >= 0; i--)
+            for (int i = _contentPanel.childCount - 1; i >= 0; i--)
             {
-                Destroy(contentPanel.GetChild(i).gameObject);
+                Destroy(_contentPanel.GetChild(i).gameObject);
             }
 
             // Добавление кнопок
@@ -111,7 +120,7 @@ namespace Assets.Scripts.UI
                 AddButton("Создать", OnCraftClicked);
             }
 
-            // Пересчитываем размер Panel по содержимому
+            // Пересчитываем размер _panel по содержимому
             Canvas.ForceUpdateCanvases();
 
             // Позиционирование
@@ -126,7 +135,7 @@ namespace Assets.Scripts.UI
                 return;
             }
 
-            var buttonObj = Instantiate(menuItemButtonPrefab, contentPanel);
+            var buttonObj = Instantiate(menuItemButtonPrefab, _contentPanel);
             var buttonComp = buttonObj.GetComponent<ContextMenuItemButton>();
             if (buttonComp != null)
             {
@@ -140,27 +149,27 @@ namespace Assets.Scripts.UI
 
         void PositionMenu()
         {
-            if (Panel == null || contextMenuCanvas == null) return;
+            if (_panel == null || _contextMenuCanvas == null) return;
 
-            Camera cam = contextMenuCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : contextMenuCanvas.worldCamera;
+            Camera cam = _contextMenuCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _contextMenuCanvas.worldCamera;
             Vector2 localPoint;
 
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                contextMenuCanvas.transform as RectTransform,
+                _contextMenuCanvas.transform as RectTransform,
                 _menuPosition,
                 cam,
                 out localPoint))
             {
                 // Смещение: вниз и вправо от курсора
-                // localPoint += new Vector2(10, -Panel.sizeDelta.y - 10);
+                // localPoint += new Vector2(10, -_panel.sizeDelta.y - 10);
                 localPoint += new Vector2(100, 0);
 
-                // Получаем размеры Canvas и Panel
-                RectTransform canvasRect = contextMenuCanvas.transform as RectTransform;
+                // Получаем размеры Canvas и _panel
+                RectTransform canvasRect = _contextMenuCanvas.transform as RectTransform;
                 float canvasWidth = canvasRect.rect.width;
                 float canvasHeight = canvasRect.rect.height;
-                float panelWidth = Panel.rect.width;
-                float panelHeight = Panel.rect.height;
+                float panelWidth = _panel.rect.width;
+                float panelHeight = _panel.rect.height;
 
                 // Проверка: выходит ли меню за правый край
                 if (localPoint.x + panelWidth / 2 > canvasWidth / 2)
@@ -175,7 +184,7 @@ namespace Assets.Scripts.UI
                     localPoint.y = -canvasHeight / 2 + panelHeight / 2 + 10;
                 }
 
-                Panel.anchoredPosition = localPoint;
+                _panel.anchoredPosition = localPoint;
             }
         }
 
@@ -207,17 +216,6 @@ namespace Assets.Scripts.UI
             Hide();
         }
 
-        /// <summary>
-        /// Скрыть контекстное меню.
-        /// </summary>
-        public void Hide()
-        {
-            if (contextMenuCanvas != null)
-            {
-                contextMenuCanvas.gameObject.SetActive(false);
-            }
-            _currentItem = null;
-            _onUseCallback = null;
-        }
+
     }
 }

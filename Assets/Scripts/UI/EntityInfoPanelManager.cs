@@ -43,7 +43,12 @@ namespace Assets.Scripts.UI
 
         private void Awake()
         {
-            if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                Debug.LogWarning($"Destroyed!");
+                return;
+            }
             Instance = this;
         }
 

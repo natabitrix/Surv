@@ -47,7 +47,7 @@ namespace Assets.Scripts.InventorySystem
             Instance = this;
         }
 
-        public void Initialize(InventoryManager inventoryManager)
+        public void InitializeChestUI(InventoryManager inventoryManager)
         {
             _inventoryManager = inventoryManager;
         }

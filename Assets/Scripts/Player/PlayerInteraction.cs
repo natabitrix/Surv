@@ -335,7 +335,9 @@ namespace Assets.Scripts.Player
                         && !interactable.Creature.Riding.IsRidden
                         )
                     {
-                        interactable.Creature.Riding.Mount(_playerController);
+                        // interactable.Creature.Riding.Mount(_playerController);
+                        interactable.Creature.Riding.RequestMount(_playerController);
+                        
                         HandleMenuClosed();
                         _interactionHoldTimer = 0f;
                         _radialMenuOpenedThisHold = false;

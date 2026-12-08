@@ -37,17 +37,6 @@ namespace Assets.Scripts.Creatures
         public float attackCooldown = 2f;
     }
 
-    // [System.Serializable]
-    // public class WildProps
-    // {
-    // }
-
-    // [System.Serializable]
-    // public class TamedProps
-    // {
-
-    // }
-
     [System.Serializable]
     public class RiddenProps
     {

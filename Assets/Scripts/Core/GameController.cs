@@ -18,6 +18,7 @@ namespace Assets.Scripts.Core
             if (Instance != null && Instance != this)
             {
                 Destroy(gameObject);
+                Debug.LogWarning($"GameController Destroyed!");
                 return;
             }
             Instance = this;
@@ -27,6 +28,7 @@ namespace Assets.Scripts.Core
                 Debug.LogError("[GameController] GameSettings == null! " +
                                "Все системы, зависящие от него, могут работать некорректно.");
 
+            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameController Initialize");
             SessionMode.Initialize(settings);
         }
 

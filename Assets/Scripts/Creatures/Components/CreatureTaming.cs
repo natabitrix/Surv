@@ -102,7 +102,13 @@ namespace Assets.Scripts.Creatures.Components
 
             if (!string.IsNullOrEmpty(_creature.TamingInstanceId) && TamingManager.Instance != null)
             {
-                TamingManager.Instance.UpdateSave(_creature.TamingInstanceId, "player_001");
+                // TamingManager.Instance.UpdateSave(_creature.TamingInstanceId, "player_001");
+                // ИСПРАВЛЕНО: используем реальный ID владельца
+                string ownerId = !string.IsNullOrEmpty(_creature.ownerPlayerId)
+                    ? _creature.ownerPlayerId
+                    : "world";
+
+                TamingManager.Instance.UpdateSave(_creature.TamingInstanceId, ownerId);
             }
 
             if (_creature.TryGetComponent<Interactables.RadialMenu>(out var menu))

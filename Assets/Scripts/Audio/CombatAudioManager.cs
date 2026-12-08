@@ -7,7 +7,7 @@ namespace Assets.Scripts.Audio
 {
     public class CombatAudioManager : MonoBehaviour
     {
-        public static CombatAudioManager Instance { get; private set; }
+
 
         [Header("Weapon Configs")]
         [SerializeField] private List<WeaponAudioEntry> _weaponConfigs = new();
@@ -24,16 +24,17 @@ namespace Assets.Scripts.Audio
 
         private readonly List<AudioSource> _activeSources = new();
 
+        public static CombatAudioManager Instance { get; private set; }
         private void Awake()
         {
             if (Instance == null)
             {
                 Instance = this;
-                // DontDestroyOnLoad(gameObject);
             }
             else
             {
                 Destroy(gameObject);
+                Debug.LogWarning($"CombatAudioManager Destroyed!");
             }
         }
 

@@ -20,7 +20,7 @@ namespace Assets.Scripts.Player
         private PlayerEquipment _equipment;
         private PlayerProgress _progress;
         private Transform _arrowSpawnPoint;
-        private Camera _playerCamera;
+        private CameraManager _cameraManager;
 
         [Tooltip("Дистанция, на которую мысленно 'проецируется' точка прицеливания вдоль взгляда камеры. " +
                  "Нужна только для вычисления направления — сама стрела летит с реальной скоростью и гравитацией.")]
@@ -36,7 +36,9 @@ namespace Assets.Scripts.Player
             if (_progress == null)
                 Debug.LogError($"PlayerProgress is missing on {gameObject.name}!", this);
 
-            _playerCamera = GameAssets.Instance.PlayerCamera; 
+            _cameraManager = GetComponent<CameraManager>(); // или FindObjectOfType, если на другом объекте
+            if (_cameraManager == null)
+                Debug.LogError("CameraManager is missing!", this);
         }
 
         public void SetArrowSpawnPoint(Transform point)
@@ -109,8 +111,8 @@ namespace Assets.Scripts.Player
             if (_arrowSpawnPoint != null)
                 return _arrowSpawnPoint.position;
 
-            if (_playerCamera != null)
-                return _playerCamera.transform.position + _playerCamera.transform.forward * 0.5f;
+            if (_cameraManager != null)
+                return _cameraManager.AimPosition + _cameraManager.AimForward * 0.5f;
 
             return transform.position + transform.forward;
         }
@@ -121,11 +123,11 @@ namespace Assets.Scripts.Player
         /// </summary>
         private Vector3 ResolveShotDirection(Vector3 spawnPos)
         {
-            if (_playerCamera != null)
+            if (_cameraManager != null)
             {
                 // Точка, куда смотрит камера (центр экрана)
-                Vector3 aimPoint = _playerCamera.transform.position
-                                   + _playerCamera.transform.forward * _aimDistance;
+                Vector3 aimPoint = _cameraManager.AimPosition
+                                   + _cameraManager.AimForward * _aimDistance;
 
                 // Направление от точки спавна к цели — компенсирует смещение ArrowSpawnPoint
                 Vector3 dir = (aimPoint - spawnPos).normalized;

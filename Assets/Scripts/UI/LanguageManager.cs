@@ -25,9 +25,8 @@ public class LanguageManager : MonoBehaviour
         if (Instance == null)
         {
             Instance = this;
-            // DontDestroyOnLoad делает GameAssets (родитель).
-            // DontDestroyOnLoad(gameObject);
             LoadAndApplySavedLanguage();
+            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: LanguageManager Awake");
         }
         else
         {

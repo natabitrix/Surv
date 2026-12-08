@@ -152,7 +152,7 @@ namespace Assets.Scripts.Interactables
                 if (_harvestHits >= maxHarvestHits) return;
                 _harvestHits++;
 
-                DistributeResources(isHarvest: true, tool: tool, targetHitPosition);
+                DistributeResources(isHarvest: true, tool: tool, targetHitPosition, context.PlayerInteraction);
 
                 PlayHitFeedback();
 
@@ -164,12 +164,12 @@ namespace Assets.Scripts.Interactables
                 if (_gatherCount >= maxGatherActions) return;
 
                 _gatherCount++;
-                DistributeResources(isHarvest: false, tool: AttackAnimationType.Fists, targetHitPosition);
+                DistributeResources(isHarvest: false, tool: AttackAnimationType.Fists, targetHitPosition, context.PlayerInteraction);
                 // ❌ Deplete() вызывается внутри DistributeResources
             }
         }
 
-        void DistributeResources(bool isHarvest, AttackAnimationType tool, Vector3 targetHitPosition)
+        void DistributeResources(bool isHarvest, AttackAnimationType tool, Vector3 targetHitPosition, PlayerInteraction playerInteraction)
         {
             int currentAction = isHarvest ? _harvestHits : _gatherCount;
             int maxActions = isHarvest ? maxHarvestHits : maxGatherActions;
@@ -206,7 +206,7 @@ namespace Assets.Scripts.Interactables
                 if (give > 0)
                 {
                     _remainingAmounts[i] -= give;
-                    GiveResource(drops[i].item, give);
+                    GiveResource(drops[i].item, give, playerInteraction);
                 }
             }
 
@@ -277,11 +277,15 @@ namespace Assets.Scripts.Interactables
 
         }
 
-        void GiveResource(Item item, int amount)
+        void GiveResource(Item item, int amount, PlayerInteraction playerInteraction)
         {
             if (amount <= 0 || item == null) return;
-            var player = GameObject.FindGameObjectWithTag("Player");
-            player?.GetComponent<ItemHandler>()?.PickupItem(item, amount);
+            
+            var handler = playerInteraction?.GetComponent<ItemHandler>();
+            if (handler != null)
+            {
+                handler.PickupItem(item, amount);
+            }
         }
 
         void PlayHitFeedback()
