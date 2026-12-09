@@ -3,6 +3,7 @@ using UnityEngine;
 using Assets.Scripts.Interactables;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Audio;
+using Assets.Scripts.Player;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -83,7 +84,7 @@ namespace Assets.Scripts.Creatures.Components
         public ChestInventory GetInventory() => _inventory;
         public bool HasInventory() => _inventory != null;
         public void SetInventory(ChestInventory inventory) => _inventory = inventory;
-        
+
         public void OnInventoryOpened() { }
         public void OnInventoryClosed() { }
 
@@ -94,6 +95,10 @@ namespace Assets.Scripts.Creatures.Components
                 Debug.LogError("[CreatureInteractable] ChestUIManager не найден!");
                 return;
             }
+
+            // === НОВОЕ: ставим explicitActorId перед открытием ===
+            SetExplicitActorOnContext();
+
             ChestUIManager.Instance.Open(this);
         }
 
@@ -109,17 +114,26 @@ namespace Assets.Scripts.Creatures.Components
                 Debug.LogError("[CreatureInteractable] ChestUIManager не найден!");
                 return;
             }
+
+            // === НОВОЕ ===
+            SetExplicitActorOnContext();
+
             ChestUIManager.Instance.Toggle(this);
+        }
+
+        /// <summary>
+        /// Ставит explicitActorId в контекст инвентаря из LocalPlayer.
+        /// В будущем заменится на senderClientId из ServerRpc.
+        /// </summary>
+        private void SetExplicitActorOnContext()
+        {
+            if (_inventory?.Data?.Context == null) return;
+            var lp = PlayerController.LocalPlayer;
+            _inventory.Data.Context.explicitActorId = lp != null ? lp.PlayerId : null;
         }
 
         private void OnDestroy()
         {
-            // Если этот источник был открыт — закрываем UI
-            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close()
-            //удалить: if (ChestUIManager.Instance != null && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            //удалить: {
-            //удалить:     ChestUIManager.Instance.Close();
-            //удалить: }
             ChestUIManager.Instance?.CloseForDestroyedSource(this);
         }
     }

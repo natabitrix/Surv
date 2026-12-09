@@ -649,6 +649,27 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
+        /// <summary>Устанавливает заголовок чужого инвентаря (имя существа/структуры).</summary>
+        public void SetOtherInventoryTitle(string title)
+        {
+            if (otherNameText != null)
+                otherNameText.text = title;
+        }
+
+        /// <summary>Устанавливает текст владельца чужого инвентаря.</summary>
+        public void SetOtherOwnerText(string ownerDisplayName)
+        {
+            if (otherOwnerText != null)
+                otherOwnerText.text = ownerDisplayName;
+        }
+
+        /// <summary>Устанавливает имя игрока в своей центральной панели.</summary>
+        public void SetPlayerInventoryTitle(string playerName)
+        {
+            if (playerNameText != null)
+                playerNameText.text = playerName;
+        }
+
         private void OnDestroy()
         {
             Unsubscribe();

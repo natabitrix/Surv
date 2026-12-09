@@ -28,6 +28,13 @@ namespace Assets.Scripts.InventorySystem
         {
             public Creature creature;          // чей инвентарь (нокаутнутое существо)
             public System.Func<string> actingPlayerId;   // кто кладёт (LocalPlayer.PlayerId)
+
+            /// <summary>
+            /// Явный ID игрока, который открыл этот инвентарь.
+            /// Приоритетнее, чем actingPlayerId(). Используется на сервере,
+            /// чтобы не зависеть от LocalPlayer.
+            /// </summary>
+            public string explicitActorId;
         }
 
         public InventoryContext Context { get; set; }
@@ -78,7 +85,11 @@ namespace Assets.Scripts.InventorySystem
                 var creature = Context.creature;
                 if (creature.knockedOut && !creature.tamed && IsTamingFood(creature, item))
                 {
-                    string actorId = Context.actingPlayerId?.Invoke();
+                    // Приоритет: explicitActorId > actingPlayerId()
+                    string actorId = !string.IsNullOrEmpty(Context.explicitActorId)
+                        ? Context.explicitActorId
+                        : Context.actingPlayerId?.Invoke();
+
                     if (string.IsNullOrEmpty(actorId) || !creature.OnTamingFoodOffered(actorId))
                     {
                         NotificationManager.Instance?.Show(

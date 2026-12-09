@@ -2,10 +2,12 @@
 using Assets.Scripts.Core;
 using Assets.Scripts.Corpses;
 using Assets.Scripts.Creatures;
+using Assets.Scripts.Creatures.Components;
 using Assets.Scripts.Interactables;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
 using Assets.Scripts.Player;
+using Assets.Scripts.Player.Profile;
 using Assets.Scripts.UI.RadialMenuUI;
 using Assets.Scripts.UI.Tooltip;
 using TMPro;
@@ -38,7 +40,7 @@ namespace Assets.Scripts.UI
                     var progress = PlayerController.LocalPlayer.GetComponent<PlayerProgress>();
                     _inventoryManagerCached = progress.inventoryManager;
                 }
-                    
+
                 return _inventoryManagerCached;
             }
         }
@@ -132,6 +134,12 @@ namespace Assets.Scripts.UI
                 return;
             }
 
+            // === НОВОЕ: имя персонажа в своей панели ===
+            string playerName = LocalProfile.HasCharacter
+                ? LocalProfile.DisplayName
+                : "Выживший";
+            _inventoryManager.View.SetPlayerInventoryTitle(playerName);
+
             _inventoryManager.View.ShowPlayerInventory();
             _inventoryManager.RefreshPlayerStatsDisplay();
 
@@ -172,6 +180,8 @@ namespace Assets.Scripts.UI
 
             _inventoryManager.View.ShowOtherInventory();
 
+            UpdateOtherInventoryDisplay();
+
             _isInventoryOpened = true;
             PanelMode(true);
 
@@ -188,6 +198,81 @@ namespace Assets.Scripts.UI
             }
         }
 
+        /// <summary>Обновляет заголовок и владельца чужого инвентаря.</summary>
+        private void UpdateOtherInventoryDisplay()
+        {
+            if (ChestUIManager.Instance == null) return;
+            var source = ChestUIManager.Instance.CurrentSource;
+
+            string title = GetSourceDisplayName(source);
+            string ownerDisplay = GetSourceOwnerDisplay(source);
+
+            _inventoryManager?.View?.SetOtherInventoryTitle(title);
+            _inventoryManager?.View?.SetOtherOwnerText(ownerDisplay);
+        }
+
+        /// <summary>Формирует отображаемое имя источника.</summary>
+        private string GetSourceDisplayName(IInventorySource source)
+        {
+            if (source is CreatureInteractable ci && ci.Creature != null)
+                return ci.Creature.GetDisplayName();
+
+            if (source is Corpses.Corpse)
+                return "Труп";
+
+            if (source is Loot.LootBag)
+                return "Сумка";
+
+            return "Хранилище";
+        }
+
+        /// <summary>Формирует строку владельца для отображения.</summary>
+        private string GetSourceOwnerDisplay(IInventorySource source)
+        {
+            // Существо
+            if (source is CreatureInteractable ci && ci.Creature != null)
+            {
+                var creature = ci.Creature;
+
+                if (!string.IsNullOrEmpty(creature.ownerPlayerId))
+                {
+                    string ownerName = ResolveOwnerDisplayName(creature.ownerPlayerId);
+                    return $"Владелец: {ownerName}";
+                }
+
+                if (creature.knockedOut && !creature.tamed)
+                    return "Ничей";
+
+                return "";
+            }
+
+            // Труп / сумка / сундук — пока без владельца
+            return "";
+        }
+
+        /// <summary>Превращает playerId в читаемое имя.</summary>
+        private string ResolveOwnerDisplayName(string playerId)
+        {
+            if (string.IsNullOrEmpty(playerId)) return "Неизвестно";
+
+            // Локальный игрок — берём имя из профиля
+            if (playerId == PlayerController.LocalPlayer?.PlayerId)
+            {
+                if (LocalProfile.HasCharacter)
+                    return LocalProfile.DisplayName;
+            }
+
+            // Другие игроки: ищем их прогресс → displayName (когда появится система имён)
+            var progress = PlayerProgress.GetPlayerProgress(playerId);
+            if (progress != null)
+            {
+                // TODO: когда будет система имён/трайбов, брать оттуда
+            }
+
+            // Фолбэк: сокращённый GUID
+            return playerId.Length > 8 ? playerId.Substring(0, 8) + "…" : playerId;
+        }
+
         /// <summary>
         /// Закрытие панелей инвентаря. Скрывает панели и превью через InventoryView.
         /// </summary>
@@ -201,7 +286,7 @@ namespace Assets.Scripts.UI
             // {
             //     Debug.LogWarning("[PanelsUIController] ContextMenuManager ещё не готов.");
             // }
-            
+
 
             if (TooltipManager.Instance != null) TooltipManager.Instance.HideTooltip();
             if (ContextMenuManager.Instance != null) ContextMenuManager.Instance.Hide();
