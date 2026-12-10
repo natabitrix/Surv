@@ -62,7 +62,7 @@ namespace Assets.Scripts.UI
             if (_deathCanvas != null) _deathCanvas.SetActive(true);
             if (_fullOverlay != null) _fullOverlay.SetActive(true);
 
-            PauseManager.Instance?.ResumeFromPause();
+            PauseManager.Instance?.ForceHidePause();
 
             SetRealPause(true);
             SetCursorVisible(true);

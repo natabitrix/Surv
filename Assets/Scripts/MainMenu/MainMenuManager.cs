@@ -2,6 +2,7 @@ using System;
 using Assets.Scripts.Core;
 using Assets.Scripts.Player.Profile;
 using Assets.Scripts.UI;
+using Assets.Scripts.UI.Notifications;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -49,6 +50,7 @@ namespace Assets.Scripts.MainMenu
         private void Awake()
         {
             if (mainMenuCanvas != null) mainMenuCanvas.SetActive(true);
+            PauseManager.Instance?.ForceHidePause();
         }
 
         private void Start()
@@ -80,7 +82,7 @@ namespace Assets.Scripts.MainMenu
             bool has = LocalProfile.HasCharacter;
             if (deleteCharacterButton != null) deleteCharacterButton.interactable = has;
             if (characterInfoText != null)
-                characterInfoText.text = has ? LocalProfile.DisplayName : "Персонаж не создан";
+                characterInfoText.text = has ? $"Выбранный персонаж: {LocalProfile.DisplayName}" : "Персонаж не создан";
         }
 
         /// <summary>
@@ -141,7 +143,12 @@ namespace Assets.Scripts.MainMenu
 
         // === ОБЁРТКИ КНОПОК ===
         private void OnStartHostClicked() => RequireCharacter(StartHostInternal);
-        private void OnStartClientClicked() => RequireCharacter(StartClientInternal);
+
+        private void OnStartClientClicked()
+        {
+            RequireCharacter(StartClientInternal);
+        }
+
         private void OnStartSingleClicked() => RequireCharacter(StartSingleInternal);
 
 
@@ -167,7 +174,6 @@ namespace Assets.Scripts.MainMenu
         {
             if (network == null) { Debug.LogError("[MainMenuManager] network is null"); return; }
 
-            // ВАЖНО: Ставим флаг МУЛЬТИПЛЕЕРА
             if (GameAssets.Instance != null && GameAssets.Instance.GameSettings != null)
             {
                 GameAssets.Instance.GameSettings.isMultiplayer = true;
@@ -177,8 +183,27 @@ namespace Assets.Scripts.MainMenu
             PlayerPrefs.SetInt("GameMode", 1);
             SetMenuButtonsInteractable(false);
 
-            if (!network.StartClient())
+            // === НОВОЕ: передаём колбэк ошибки ===
+            if (!network.StartClient(OnClientConnectFailed))
                 SetMenuButtonsInteractable(true);
+        }
+
+        /// <summary>Вызывается при таймауте или отказе подключения.</summary>
+        private void OnClientConnectFailed()
+        {
+            Debug.LogError("[MainMenu] Не удалось подключиться: хост не запущен или недоступен.");
+
+            // Возвращаем кнопки
+            SetMenuButtonsInteractable(true);
+
+            // Показываем уведомление
+            if (NotificationManager.Instance != null)
+            {
+                NotificationManager.Instance.ShowTopNote(
+                    NotificationType.Warning,
+                    "Хост не запущен. Запустите сервер перед подключением.",
+                    playSound: true);
+            }
         }
 
         private void StartSingleInternal()

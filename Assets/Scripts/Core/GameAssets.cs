@@ -72,7 +72,7 @@ namespace Assets.Scripts.Core
                 Destroy(gameObject);
                 return;
             }
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameAssets Awake");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameAssets Awake");
 
             Instance = this;
             _isPrimary = true;

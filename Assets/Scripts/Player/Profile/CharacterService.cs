@@ -7,7 +7,7 @@ namespace Assets.Scripts.Player.Profile
 {
     public static class CharacterService
     {
-        private static string Root => Application.persistentDataPath;
+        private static string Root => LocalProfile.SaveDirectory;
 
         public static string PlayerSavePath(string id) =>
             Path.Combine(Root, $"Player_{id}.save");

@@ -26,7 +26,7 @@ public class LanguageManager : MonoBehaviour
         {
             Instance = this;
             LoadAndApplySavedLanguage();
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: LanguageManager Awake");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: LanguageManager Awake");
         }
         else
         {

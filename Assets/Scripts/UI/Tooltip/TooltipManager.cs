@@ -58,7 +58,7 @@ namespace Assets.Scripts.UI.Tooltip
             if (Instance == null)
             {
                 Instance = this;
-                Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: TooltipManager Awake");
+                // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: TooltipManager Awake");
             }
             else
             {

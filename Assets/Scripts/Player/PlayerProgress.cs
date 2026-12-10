@@ -111,9 +111,28 @@ namespace Assets.Scripts.Player
             }
         }
 
-        // УДАЛЕНО (Шаг 3.1): private const string SAVE_FILE_NAME = "Player.save";
-        // ДОБАВЛЕНО (Шаг 3.1): per-player имя файла
+
+        /// <summary>True, если это новый игрок без сейва.</summary>
+        public bool IsNewPlayer => _isNewPlayer;
+
+        /// <summary>
+        /// True, если playerId подтверждён и данные загружены (или создан новый персонаж).
+        /// False у чужих болванчиков — они прогресс не грузят вообще.
+        /// </summary>
+        public bool IsIdentityReady => _identityReady;
+
+        // private string GetSaveFileName()
+        // {
+        //     // Если есть постоянный ID персонажа — используем его.
+        //     // Это гарантирует, что сейв не потеряется при смене OwnerClientId.
+        //     if (LocalProfile.HasCharacter)
+        //         return $"Player_{LocalProfile.CharacterId}.save";
+
+        //     // Фолбэк для сингла или старых сейвов
+        //     return $"Player_{_playerId}.save";
+        // }
         private string GetSaveFileName() => $"Player_{_playerId}.save";
+
         public const int INVENTORY_SIZE = 100;
         public const float RATE = 0.1f;
         private static LevelTableData _levelTable;
@@ -121,6 +140,7 @@ namespace Assets.Scripts.Player
         private Quaternion _lastKnownPlayerRotation;
         private bool _hasLastKnownPosition = false;
         private bool _identityReady = false;   // персонаж подтверждён, можно грузить/писать
+        private bool _pendingFirstSave = false;   // новый игрок: сохранить после готовности компонентов
 
         private void Awake()
         {
@@ -128,16 +148,19 @@ namespace Assets.Scripts.Player
             InitializeLevelTable();
             InitializeStats();
 
-            // Сингл: id берём сразу из локального профиля.
-            // Мультиплеер: ждём SetPlayerId из PlayerNetworkIdentity.
-            if (!SessionMode.IsMultiplayer && LocalProfile.HasCharacter)
+            // Только сингл: здесь мы точно знаем, что это наш игрок.
+            // В мультиплеере (хост/клиент) ждём SetPlayerId из PlayerNetworkIdentity —
+            // иначе болванчик чужого игрока зарегистрируется под нашим GUID.
+            bool networkActive = Unity.Netcode.NetworkManager.Singleton != null
+                                 && Unity.Netcode.NetworkManager.Singleton.IsListening;
+
+            if (!networkActive && LocalProfile.HasCharacter)
             {
                 _playerId = LocalProfile.CharacterId;
                 _identityReady = true;
                 RegisterInRegistry();
                 LoadData();
             }
-            // иначе — НИЧЕГО не грузим и не сохраняем до SetPlayerId
         }
 
         private IEnumerator Start()
@@ -247,8 +270,7 @@ namespace Assets.Scripts.Player
                 engramData.Reset();
             }
 
-            // string path = Path.Combine(Application.persistentDataPath, SAVE_FILE_NAME);
-            string path = Path.Combine(Application.persistentDataPath, GetSaveFileName());
+            string path = Path.Combine(LocalProfile.SaveDirectory, GetSaveFileName());
 
             if (File.Exists(path))
             {
@@ -307,15 +329,34 @@ namespace Assets.Scripts.Player
                 UpdateEngramAvailability();
 
                 GiveBeginnerItems();
-                Save("PlayerProgress.LoadData");
+                // Save("PlayerProgress.LoadData");
+                _pendingFirstSave = true;   // позиции/инвентаря ещё нет — сохраним позже
+                TryFlushFirstSave();
             }
 
             // ДОБАВЛЕНО (Шаг 2.2): загрузка завершена — обновить всё
             InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
         }
 
+        /// <summary>
+        /// Первый сейв нового персонажа пишем только когда готовы и контроллер, и инвентарь.
+        /// Иначе в файл уйдёт дефолтная позиция и пустая экипировка.
+        /// </summary>
+        private void TryFlushFirstSave()
+        {
+            if (!_pendingFirstSave) return;
+            if (!_identityReady) return;
+            if (_playerController == null || _inventoryManager == null) return;
+
+            _pendingFirstSave = false;
+            Save("PlayerProgress.FirstSave");
+        }
+
         void ApplyData()
         {
+            // Чужой болванчик: идентичность не подтверждена, сейв не грузился.
+            // Применять нечего — выходим молча, это нормальное состояние.
+            if (!_identityReady) return;
 
             if (_playerController == null)
             {
@@ -376,14 +417,7 @@ namespace Assets.Scripts.Player
         {
             _playerController = pc;
             ApplyData();
-
-            // ДОБАВИТЬ: если сейв уже загружен — перезагрузить статы выживания
-            if (_loadedSaveData != null)
-            {
-                var survival = pc.GetComponent<PlayerSurvivalSystem>();
-                if (survival != null)
-                    survival.LoadFrom(_loadedSaveData);
-            }
+            TryFlushFirstSave();
         }
 
         public void RegisterInventoryManager(InventoryManager manager)
@@ -397,6 +431,8 @@ namespace Assets.Scripts.Player
             {
                 _inventoryManager.EquipSavedEquippedItem(_loadedSaveData);
             }
+
+            TryFlushFirstSave();
         }
 
         public static void InitializeLevelTable()
@@ -714,8 +750,11 @@ namespace Assets.Scripts.Player
             if (!_identityReady) return; // ← НОВОЕ: не пишем player_001.sav
 
             // ДОБАВЛЕНО (Пункт 9): на клиенте в мультиплеере не пишем на диск — только сервер
-            if (SessionMode.IsMultiplayer && !SessionMode.IsServer)
-                return;
+            // if (SessionMode.IsMultiplayer && !SessionMode.IsServer)
+            //     return;
+            // УБРАНО: guard для клиента в мультиплеере.
+            // В хост-режиме клиент — отдельный процесс, должен писать свой сейв.
+            // Для dedicated сервера guard вернётся позже с правильной проверкой.
 
             var saveData = new PlayerSaveData
             {
@@ -787,8 +826,8 @@ namespace Assets.Scripts.Player
             }
 
             string json = JsonConvert.SerializeObject(saveData, Formatting.Indented);
-            // string path = Path.Combine(Application.persistentDataPath, SAVE_FILE_NAME);
-            string path = Path.Combine(Application.persistentDataPath, GetSaveFileName());
+
+            string path = Path.Combine(LocalProfile.SaveDirectory, GetSaveFileName());
 
             File.WriteAllText(path, json);
 

@@ -28,7 +28,7 @@ namespace Assets.Scripts.Core
                 Debug.LogError("[GameController] GameSettings == null! " +
                                "Все системы, зависящие от него, могут работать некорректно.");
 
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameController Initialize");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameController Initialize");
             SessionMode.Initialize(settings);
         }
 

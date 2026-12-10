@@ -277,6 +277,7 @@ GameObject:
   - component: {fileID: 3944091163604301507}
   - component: {fileID: 2085327682257775881}
   - component: {fileID: 3960892871838268685}
+  - component: {fileID: 3669156467947090215}
   m_Layer: 7
   m_Name: PlayerController
   m_TagString: Player
@@ -889,7 +890,7 @@ MonoBehaviour:
       m_Calls: []
     m_ActionId: e4ce1614-c754-48c1-9103-33130441661f
     m_ActionName: UI/New action
-  m_NeverAutoSwitchControlSchemes: 0
+  m_NeverAutoSwitchControlSchemes: 1
   m_DefaultControlScheme: Keyboard&Mouse
   m_DefaultActionMap: Player
   m_SplitScreenIndex: -1
@@ -911,6 +912,125 @@ MonoBehaviour:
     m_Bits: 0
   canPush: 0
   strength: 1.1
+--- !u!114 &3669156467947090215
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2876312569604871596}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e8d0727d5ae3244e3b569694d3912374, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.Components.NetworkAnimator
+  ShowTopMostFoldoutHeaderGroup: 1
+  NetworkAnimatorExpanded: 0
+  AuthorityMode: 1
+  m_Animator: {fileID: 7314193847288818052}
+  TransitionStateInfoList:
+  - IsCrossFadeExit: 0
+    Layer: 0
+    OriginatingState: -1600475445
+    DestinationState: -725692922
+    TransitionDuration: 0.25
+    TriggerNameHash: 700752549
+    TransitionIndex: 0
+  AnimatorParameterEntries:
+    ParameterEntries:
+    - name: inputX
+      NameHash: -1344448242
+      Synchronize: 1
+      ParameterType: 1
+    - name: inputY
+      NameHash: -656774760
+      Synchronize: 1
+      ParameterType: 1
+    - name: Speed
+      NameHash: -823668238
+      Synchronize: 1
+      ParameterType: 1
+    - name: TurnSpeed
+      NameHash: 1825247975
+      Synchronize: 1
+      ParameterType: 1
+    - name: Grounded
+      NameHash: 862969536
+      Synchronize: 1
+      ParameterType: 4
+    - name: Jump
+      NameHash: 125937960
+      Synchronize: 1
+      ParameterType: 4
+    - name: FreeFall
+      NameHash: -2098586373
+      Synchronize: 1
+      ParameterType: 4
+    - name: Crouch
+      NameHash: -2015693266
+      Synchronize: 1
+      ParameterType: 4
+    - name: Crawl
+      NameHash: 1965612742
+      Synchronize: 1
+      ParameterType: 4
+    - name: IsMoving
+      NameHash: 120489994
+      Synchronize: 1
+      ParameterType: 4
+    - name: OnLadder
+      NameHash: -809164768
+      Synchronize: 1
+      ParameterType: 4
+    - name: IsTurning
+      NameHash: 232200117
+      Synchronize: 1
+      ParameterType: 4
+    - name: IsSwimming
+      NameHash: 1389764929
+      Synchronize: 1
+      ParameterType: 4
+    - name: Pickup
+      NameHash: 1177697483
+      Synchronize: 1
+      ParameterType: 9
+    - name: AttackFist
+      NameHash: -253288964
+      Synchronize: 1
+      ParameterType: 9
+    - name: AttackAxe
+      NameHash: 1168525318
+      Synchronize: 1
+      ParameterType: 9
+    - name: AttackSword
+      NameHash: 2005325354
+      Synchronize: 1
+      ParameterType: 9
+    - name: AttackBow
+      NameHash: -1311112319
+      Synchronize: 1
+      ParameterType: 9
+    - name: ShootingBow
+      NameHash: 718263370
+      Synchronize: 1
+      ParameterType: 9
+    - name: OpenInventory
+      NameHash: -1967435414
+      Synchronize: 1
+      ParameterType: 9
+    - name: IsRiding
+      NameHash: -2130816272
+      Synchronize: 1
+      ParameterType: 4
+    - name: Mounting
+      NameHash: 1549407409
+      Synchronize: 1
+      ParameterType: 9
+    - name: Dismounting
+      NameHash: 700752549
+      Synchronize: 1
+      ParameterType: 9
+  AnimatorParametersExpanded: 0
 --- !u!1 &6148981855621277191
 GameObject:
   m_ObjectHideFlags: 0

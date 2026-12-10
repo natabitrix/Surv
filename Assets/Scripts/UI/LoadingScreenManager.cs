@@ -54,7 +54,7 @@ namespace Assets.Scripts.UI
             if (Instance != null) { Destroy(gameObject); return; }
             Instance = this;
 
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: LoadingScreenManager Awake");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: LoadingScreenManager Awake");
 
             if (_loadingCanvas != null)
                 _loadingCanvas.SetActive(false);
@@ -173,7 +173,7 @@ namespace Assets.Scripts.UI
             // Debug.Log($"[LoadingScreenManager] Начинаем: {task.Name}");
             yield return StartCoroutine(task.Routine);
             task.IsDone = true;
-            Debug.Log($"[LoadingScreenManager] Завершено: {task.Name}");
+            // Debug.Log($"[LoadingScreenManager] Завершено: {task.Name}");
 
         }
 

@@ -63,14 +63,14 @@ namespace Assets.Scripts.Core
             // НЕ создаём менеджеры здесь. GameAssets может быть ещё не готов
             // (порядок Awake в Unity не гарантирован между объектами).
 
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: WorldBootstrap Awake");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: WorldBootstrap Awake");
         }
 
         private void Start()
         {
             if (_isBootstrapped) return;
             _isBootstrapped = true;
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: WorldBootstrap Start");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: WorldBootstrap Start");
             StartCoroutine(BootstrapRoutine());
         }
 
@@ -168,38 +168,27 @@ namespace Assets.Scripts.Core
 
         private void SpawnLocalPlayerManual()
         {
-            // 1. Находим префаб игрока. 
-            // Можно взять его из NetworkManager (он там всё равно лежит) или назначить в инспектор.
             GameObject playerPrefab = NetworkManager.Singleton?.NetworkConfig?.PlayerPrefab;
-
             if (playerPrefab == null)
             {
-                Debug.LogError("[WorldBootstrap] PlayerPrefab не найден в NetworkManager!");
+                Debug.LogError("[WorldBootstrap] PlayerPrefab не найден!");
                 return;
             }
 
-            // 2. Инстанцируем
-            Vector3 spawnPos = new Vector3(140f, 15f, 0f); // Дефолтная точка или из настроек
+            Vector3 spawnPos = new Vector3(140f, 15f, 0f);
             GameObject playerGO = Instantiate(playerPrefab, spawnPos, Quaternion.identity);
 
-            // 3. Назначаем LocalPlayer
             var pc = playerGO.GetComponent<PlayerController>();
             if (pc != null)
             {
-                // В сингле этот игрок всегда локальный
-                // БЫЛО: pc.SetPlayerId("player_single", true);
-                string id = LocalProfile.HasCharacter ? LocalProfile.CharacterId : "player_single";
+                // Единый ID: GUID из LocalProfile
+                string id = LocalProfile.HasCharacter
+                    ? LocalProfile.CharacterId
+                    : "player_single";
                 pc.SetPlayerId(id, true);
 
-                // Важно: отключаем сетевые компоненты, если они есть на префабе, чтобы не было ошибок
                 var netObj = playerGO.GetComponent<Unity.Netcode.NetworkObject>();
-                if (netObj != null)
-                {
-                    // В сингле NetworkObject не должен быть активен/зарегистрирован, 
-                    // но если он просто висит disabled - ок.
-                    // Лучше вообще удалить его в сингле, если он мешает.
-                    Destroy(netObj);
-                }
+                if (netObj != null) Destroy(netObj);
             }
         }
 
@@ -268,6 +257,8 @@ namespace Assets.Scripts.Core
 
             WorldManager = gameObject.AddComponent<WorldManager>();
             WorldManager.Initialize(_chunkSize, _loadRadiusInChunks, _saveInterval);
+
+            gameObject.AddComponent<NetworkDisconnectHandler>();
         }
 
         private void OnDestroy()

@@ -36,7 +36,7 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
             Instance = this;
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: InventoryEventsHub Awake");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: InventoryEventsHub Awake");
         }
 
         private void OnDestroy()

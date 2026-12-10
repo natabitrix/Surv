@@ -19,7 +19,7 @@ public class AudioManager : MonoBehaviour
             return;
         }
         _instance = this;
-        Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: AudioManager Awake");
+        // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: AudioManager Awake");
 
         LoadSavedVolume();
         ApplyVolumeToAllSources();

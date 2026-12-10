@@ -44,7 +44,7 @@ namespace Assets.Scripts.UI
                 return;
             }
             Instance = this;
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: PauseManager Awake");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: PauseManager Awake");
         }
 
         private void Start()
@@ -143,7 +143,7 @@ namespace Assets.Scripts.UI
                 survival.DieManually = true;
         }
 
-        private void ForceHidePause()
+        public void ForceHidePause()
         {
             _isPauseOpened = false;
             if (PauseCanvas != null) PauseCanvas.SetActive(false);

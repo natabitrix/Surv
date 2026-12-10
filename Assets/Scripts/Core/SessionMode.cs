@@ -17,7 +17,7 @@ namespace Assets.Scripts.Core
             if (_settings == null)
                 Debug.LogError("[SessionMode] GameSettings не назначен! Все сессии будут считаться синглплеерными.");
 
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: SessionMode Initialize");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: SessionMode Initialize");
         }
 
         /// <summary>

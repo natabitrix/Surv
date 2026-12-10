@@ -83,7 +83,7 @@ namespace Assets.Scripts.UI
                 return;
             }
             Instance = this;
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: PanelsUIController Awake");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: PanelsUIController Awake");
         }
 
         private void Start()

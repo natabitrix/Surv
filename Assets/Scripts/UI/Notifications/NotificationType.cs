@@ -10,5 +10,6 @@ namespace Assets.Scripts.UI.Notifications
         None = 0,
         LevelUp,
         TameComplete,
+        Warning
     }
 }

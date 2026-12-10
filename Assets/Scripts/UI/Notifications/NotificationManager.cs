@@ -29,7 +29,7 @@ namespace Assets.Scripts.UI.Notifications
                 return;
             }
             Instance = this;
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: NotificationManager Awake");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: NotificationManager Awake");
 
             EnsureAudioSource();
         }

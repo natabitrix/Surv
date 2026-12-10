@@ -1,3 +1,5 @@
+// Assets/Scripts/Player/PlayerSurvivalSystem.cs
+
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -15,7 +17,6 @@ namespace Assets.Scripts.Player
 {
     public class PlayerSurvivalSystem : MonoBehaviour
     {
-        // public static PlayerSurvivalSystem Instance { get; private set; }
         private PlayerProgress _progress;
 
         // === Текущие значения ===
@@ -71,17 +72,13 @@ namespace Assets.Scripts.Player
         private bool _isDead = false;
         public bool DieManually = false;
 
+        // === НОВОЕ: флаг инициализации ===
+        private bool _isInitialized = false;
+
         // === СОБЫТИЯ ===
         public event Action OnSurvivalStatsChanged;
-
-        /// <summary>Вызывается при получении урона игроком. Аргумент — величина урона.</summary>
         public event Action<float> OnPlayerDamaged;
-
-        /// <summary>Вызывается после отключения живых компонентов, создания трупа
-        /// и задержки на падение ragdoll.</summary>
         public event Action OnPlayerDied;
-
-        /// <summary>Вызывается после восстановления игрока (ReloadFromFile + TogglePlayerActive(true)).</summary>
         public event Action OnPlayerRespawned;
 
         private void Awake()
@@ -95,17 +92,62 @@ namespace Assets.Scripts.Player
 
         private void Start()
         {
-            // Восстанавливаем статы из сохранения (загружено PlayerProgress).
+            // Подписываемся на событие загрузки прогресса.
+            // Инициализация статов произойдёт ТОЛЬКО когда PlayerProgress подтвердит идентичность.
+            if (_progress != null)
+            {
+                _progress.OnPlayerLoaded -= OnProgressLoaded;
+                _progress.OnPlayerLoaded += OnProgressLoaded;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_progress != null)
+                _progress.OnPlayerLoaded -= OnProgressLoaded;
+        }
+
+        /// <summary>
+        /// Вызывается из PlayerProgress после успешной загрузки данных.
+        /// Для болванчиков клиентов НЕ вызывается (они не грузят прогресс).
+        /// </summary>
+        private void OnProgressLoaded()
+        {
+            if (_isInitialized) return;
+
+            // Двойная защита: если идентичность ещё не готова — ждём следующего события.
+            if (_progress == null || !_progress.IsIdentityReady) return;
+
+            InitializeStats();
+        }
+
+        /// <summary>
+        /// Единая точка инициализации статов выживания.
+        /// Вызывается строго один раз после подтверждения идентичности.
+        /// </summary>
+        private void InitializeStats()
+        {
+            if (_isInitialized) return;
+
             var loadedData = _progress?.GetLoadedSaveData();
+
             if (loadedData != null)
             {
                 LoadFrom(loadedData);
             }
             else
             {
-                Debug.LogWarning("[PlayerSurvivalSystem] loadedData == null, используем дефолт.");
+                // Новый персонаж или повреждённый сейв — ставим дефолты.
                 ResetToDefaults();
+
+                // Если идентичность есть, но персонаж не новый — это реальная проблема.
+                if (_progress != null && _progress.IsIdentityReady && !_progress.IsNewPlayer)
+                    Debug.LogWarning($"[PlayerSurvivalSystem] Сейв не найден для {_progress.PlayerId}, используем дефолт.");
             }
+
+            _isInitialized = true;
+
+            // Запускаем корутину потребления СТАТУСОВ только после полной инициализации.
             StartCoroutine(UpdateSurvivalStats());
         }
 
@@ -121,11 +163,14 @@ namespace Assets.Scripts.Player
         }
 
         // ==========================================
-        // === СМЕРТЬ (проверка в Update — работает при timeScale = 0) ===
+        // === СМЕРТЬ ===
         // ==========================================
 
         private void Update()
         {
+            // Не проверяем смерть до инициализации — иначе при нулевых полях умрём мгновенно.
+            if (!_isInitialized) return;
+
             if ((DieManually || _health <= 0f) && !_isDead)
             {
                 _isDead = true;
@@ -137,8 +182,6 @@ namespace Assets.Scripts.Player
         private IEnumerator OnPlayerDeathRoutine()
         {
             var pc = _progress != null ? _progress.playerController : null;
-            // Debug.Log($"[PlayerSurvivalSystem] OnPlayerDeathRoutine: _progress={(_progress != null ? "OK" : "NULL")}, pc={(pc != null ? pc.name : "NULL")}");
-
             if (pc == null) yield break;
 
             pc?.RidingController?.CurrentMount?.ForceDismount();
@@ -149,10 +192,8 @@ namespace Assets.Scripts.Player
             if (pc.BuildMode != null && pc.BuildMode.IsActive())
                 pc.BuildMode.ExitBuildMode();
 
-            // Debug.Log("[PlayerSurvivalSystem] 1. TogglePlayerActive(false)");   // ВРЕМЕННО
             TogglePlayerActive(pc, false);
 
-            // Debug.Log($"[PlayerSurvivalSystem] 2. CorpseManager={(CorpseManager.Instance != null ? "OK" : "NULL")}");   // ВРЕМЕННО
             if (CorpseManager.Instance == null)
             {
                 Debug.LogError("[PlayerSurvivalSystem] OnPlayerDeath: CorpseManager.Instance == null! Труп не создан.");
@@ -175,7 +216,7 @@ namespace Assets.Scripts.Player
                 if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
             }
 
-            string playerId = _progress != null ? _progress.PlayerId : "player_001";
+            string playerId = _progress != null ? _progress.PlayerId : "unknown";
             CorpseManager.Instance.RegisterCorpse(playerCorpseGO, playerId);
 
             ClearInventoryData(_progress.mainInventoryData);
@@ -205,19 +246,15 @@ namespace Assets.Scripts.Player
 
             DieManually = false;
             _isDead = false;
-            _health = MaxHealth;
-            _stamina = MaxStamina;
-            _oxygen = MaxOxygen;
-            _food = MaxFood;
-            _water = MaxWater;
-            _torpor = 0f;
+            _isInitialized = false; // ← сбрасываем флаг, чтобы InitializeStats прошёл заново
 
-            OnSurvivalStatsChanged?.Invoke();
+            // ReloadFromFile вызовет OnPlayerLoaded → OnProgressLoaded → InitializeStats
+            // Но если событие уже было подписано — оно сработает автоматически.
+            // На всякий случай форсируем инициализацию сейчас:
+            InitializeStats();
+
             HideDeathUI();
             OnPlayerRespawned?.Invoke();
-
-            // Перезапускаем корутину потребления (её мог остановить OnPlayerDeath)
-            StartCoroutine(UpdateSurvivalStats());
         }
 
         private void ShowDeathUI()
@@ -232,13 +269,9 @@ namespace Assets.Scripts.Player
                 DeathScreenManager.Instance.Hide();
         }
 
-        /// <summary>
-        /// Полностью очищает слоты инвентаря, сохраняя подписки UI на OnInventoryChanged.
-        /// </summary>
         private void ClearInventoryData(InventoryData data)
         {
             if (data?.slots == null) return;
-
             for (int i = 0; i < data.slots.Count; i++)
             {
                 var slot = data.slots[i];
@@ -246,7 +279,6 @@ namespace Assets.Scripts.Player
                 slot.count = 0;
                 slot.currentDurability = -1f;
             }
-
             data.NotifyChanged();
         }
 
@@ -262,7 +294,6 @@ namespace Assets.Scripts.Player
             {
                 yield return new WaitForSeconds(updateInterval);
 
-                // Если игрок мёртв — прекращаем потребление
                 if (_isDead) yield break;
 
                 _food = Mathf.Max(0f, _food - _foodLossPerSecond * updateInterval);
@@ -313,13 +344,13 @@ namespace Assets.Scripts.Player
         {
             var src = saveData.survivalStats ?? new Dictionary<StatType, float>();
 
-            _health = MaxHealth;
-            _stamina = MaxStamina;
-            _oxygen = MaxOxygen;
-            _food = MaxFood;
-            _water = MaxWater;
+            _health = Get(src, StatType.Health, MaxHealth);
+            _stamina = Get(src, StatType.Stamina, MaxStamina);
+            _oxygen = Get(src, StatType.Oxygen, MaxOxygen);
+            _food = Get(src, StatType.Food, MaxFood);
+            _water = Get(src, StatType.Water, MaxWater);
             _weight = Get(src, StatType.Weight, 0f);
-            _torpor = 0f;
+            _torpor = Get(src, StatType.Torpor, 0f);
 
             OnSurvivalStatsChanged?.Invoke();
         }
@@ -395,8 +426,7 @@ namespace Assets.Scripts.Player
             if (pc.TryGetComponent<RidingController>(out var ridingController)) ridingController.enabled = active;
 
             if (pc.TryGetComponent<CharacterController>(out var cc)) cc.enabled = active;
-            // pc.gameObject.SetActive(active);
-            // ДОБАВЛЕНО (Шаг 3.4c): скрываем только визуал, не трогая корутины/системы
+
             if (pc.VisualCharacter != null)
                 pc.VisualCharacter.SetActive(active);
         }

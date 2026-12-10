@@ -60,7 +60,7 @@ namespace Assets.Scripts.Core
             if (!SessionMode.IsMultiplayer)
                 LoadAccumulatedTime();
 
-            Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameTime Initialize");
+            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameTime Initialize");
             _initialized = true;
         }
 

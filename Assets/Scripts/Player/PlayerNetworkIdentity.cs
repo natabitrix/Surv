@@ -1,57 +1,58 @@
 // Assets/Scripts/Player/PlayerNetworkIdentity.cs
-using Assets.Scripts.Player.Profile;
 using Unity.Netcode;
 using UnityEngine;
+using Assets.Scripts.Player.Profile;
+using System;
 
 namespace Assets.Scripts.Player
 {
     /// <summary>
-    /// Пункт 1: выдаёт игроку уникальный PlayerId на основе OwnerClientId.
-    /// OwnerClientId известен только после спавна, поэтому Awake/Start не подходят —
-    /// используем OnNetworkSpawn.
+    /// Выдаёт PlayerId после сетевого спавна (OwnerClientId известен только здесь).
+    /// Свой игрок (IsOwner) получает GUID из LocalProfile и грузит свой сейв.
+    /// Чужой болванчик получает временный remote-id и НЕ трогает прогресс/файлы.
     /// </summary>
     [RequireComponent(typeof(NetworkObject))]
     public class PlayerNetworkIdentity : NetworkBehaviour
     {
-        // Пункт 1: формат player_001, player_002, ... — хост (0) даёт player_001,
-        // чтобы не сломать уже существующие Player_player_001.save.
-        private static string FormatPlayerId(ulong ownerClientId) => $"player_{(ownerClientId + 1):D3}";
-
+        private static readonly Vector3 DefaultSpawnPoint = new Vector3(140f, 15f, 0f);
 
         public override void OnNetworkSpawn()
         {
-            // string playerId = FormatPlayerId(OwnerClientId);
-            bool isOwner = IsOwner;
-
-            // ID сессии больше НЕ используется как ID персонажа.
-            // Этап 1: локальный владелец берёт id из своего профиля,
-            //         чужие болванчики получают временный id до прихода сетевого (этап 2).
-            string playerId;
-            if (IsOwner)
-            {
-                playerId = LocalProfile.HasCharacter
-                    ? LocalProfile.CharacterId
-                    : $"temp_{OwnerClientId}";
-            }
-            else
-            {
-                playerId = $"remote_{OwnerClientId}";   // этап 2: заменится на реальный из реестра сервера
-            }
-
-
             var progress = GetComponent<PlayerProgress>();
+            var controller = GetComponent<PlayerController>();
+
+            if (controller == null)
+                Debug.LogError("[PlayerNetworkIdentity] PlayerController не найден!", this);
+
+            // === Чужой игрок: только отключаем ввод/камеру ===
+            // Прогресс не инициализируем: иначе на хосте болванчик клиента
+            // возьмёт GUID хоста из LocalProfile, влезет в реестр (дубликат)
+            // и загрузит/перезапишет чужой сейв.
+            if (!IsOwner)
+            {
+                string remoteId = $"remote_{OwnerClientId}";
+                controller?.SetPlayerId(remoteId, false);
+                return;
+            }
+
+            // === Свой игрок: единый ID = GUID из локального профиля ===
+            string playerId = LocalProfile.HasCharacter
+                ? LocalProfile.CharacterId
+                : Guid.NewGuid().ToString("N");
+
             if (progress != null)
                 progress.SetPlayerId(playerId);
             else
-                Debug.LogError("[PlayerNetworkIdentity] PlayerProgress не найден на игроке!", this);
+                Debug.LogError("[PlayerNetworkIdentity] PlayerProgress не найден!", this);
 
-            var pc = GetComponent<PlayerController>();
-            if (pc != null)
-                pc.SetPlayerId(playerId, isOwner);
-            else
-                Debug.LogError("[PlayerNetworkIdentity] PlayerController не найден на игроке!", this);
+            controller?.SetPlayerId(playerId, true);
 
-            // Debug.Log($"[PlayerNetworkIdentity] PlayerId = {playerId} (OwnerClientId={OwnerClientId}, IsOwner={IsOwner})");
+            // Новый персонаж — фиксированная точка спавна
+            if (progress != null && progress.IsNewPlayer)
+            {
+                transform.position = DefaultSpawnPoint;
+                Debug.Log($"[PlayerNetworkIdentity] Новый игрок {playerId} — спавн в {DefaultSpawnPoint}");
+            }
         }
     }
 }

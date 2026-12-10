@@ -383,8 +383,7 @@ namespace Assets.Scripts.Player
                 if (_input != null) _input.enabled = false;
 
                 // Пункт: чужая камера не должна конкурировать за CinemachineBrain
-                // //удалить // if (LocalPlayer == this) LocalPlayer = AllPlayers.Find(p => p != this);
-                if (LocalPlayer == this) LocalPlayer = AllPlayers.Find(p => p != this);
+                if (LocalPlayer == this) LocalPlayer = null;
 
                 // Отключаем управление камерой у не-владельца: иначе его vcam
                 // с приоритетом 100 перебивает vcam локального игрока.
@@ -1218,19 +1217,19 @@ namespace Assets.Scripts.Player
 
         private void OnDestroy()
         {
-            // Debug.LogWarning($"[PlayerController] Уничтожается игрок {_playerId}. Стек вызовов:\n{System.Environment.StackTrace}");
-
             AllPlayers.Remove(this);
 
-            // ИЗМЕНЕНО (Шаг 3.6): не сбрасываем LocalPlayer в null, а выбираем нового из AllPlayers
+            // Свой игрок уничтожен → LocalPlayer = null.
+            // НЕ выбираем случайного из AllPlayers: там могут быть чужие болванчики,
+            // и тогда actingPlayerId / инвентарь / UI начнут работать с чужим объектом.
             if (LocalPlayer == this)
             {
-                LocalPlayer = AllPlayers.Count > 0 ? AllPlayers[0] : null;
-                if (LocalPlayer != null)
-                    Debug.Log($"[PlayerController] LocalPlayer переключён на {LocalPlayer.PlayerId}");
+                LocalPlayer = null;
+                Debug.Log("[PlayerController] LocalPlayer сброшен (свой игрок уничтожен).");
             }
 
-            _progress.UnregisterPlayerController();
+            if (_progress != null)
+                _progress.UnregisterPlayerController();
         }
 
         private int _animIDSpeed;
