@@ -52,6 +52,9 @@ namespace Assets.Scripts.Loot
             _saveDirectory = Path.Combine(Application.persistentDataPath, "LootBags");
             if (!Directory.Exists(_saveDirectory))
                 Directory.CreateDirectory(_saveDirectory);
+
+
+            Debug.Log("===ЗАГРУЗКА===: LootBagManager Initialize");
         }
 
         private void OnDestroy()
@@ -320,7 +323,7 @@ namespace Assets.Scripts.Loot
                 UnregisterLootBag(data.instanceId);
                 return;
             }
-            
+
             var chestInv = lootBagGO.GetComponent<ChestInventory>();
             if (chestInv == null) chestInv = lootBagGO.AddComponent<ChestInventory>();
             chestInv.Initialize(inventorySize, data.inventorySaveKey);

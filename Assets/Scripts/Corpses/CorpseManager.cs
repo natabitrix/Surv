@@ -34,7 +34,7 @@ namespace Assets.Scripts.Corpses
 
         public GameObject CorpseBodyPrefab => _corpseBodyPrefab;
         public GameObject LootBagPrefab => _lootBagPrefab;
-        
+
 
         private Dictionary<string, GameObject> _loadedCorpses = new();
         private string _saveDirectory;
@@ -65,6 +65,9 @@ namespace Assets.Scripts.Corpses
             _saveDirectory = Path.Combine(Application.persistentDataPath, "Corpses");
             if (!Directory.Exists(_saveDirectory))
                 Directory.CreateDirectory(_saveDirectory);
+
+
+            Debug.Log("===ЗАГРУЗКА===: CorpseManager Initialize");
         }
 
         private void OnDestroy()
@@ -347,8 +350,9 @@ namespace Assets.Scripts.Corpses
         public void RemoveAliveComponentsFromCreatureCorpse(GameObject corpseGO)
         {
             // можем обращаться к полям и методам Creature
-            if (corpseGO.TryGetComponent<Creature>(out var creature)){ 
-                creature.enabled = false; 
+            if (corpseGO.TryGetComponent<Creature>(out var creature))
+            {
+                creature.enabled = false;
                 creature.Health = 0f; // для HealthMaterialBlender
             }
             if (corpseGO.TryGetComponent<NavMeshAgent>(out var agent)) Destroy(agent);

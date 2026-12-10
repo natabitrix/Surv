@@ -88,6 +88,7 @@ namespace Assets.Scripts.Player
             {
                 Debug.LogError("[PlayerSurvivalSystem] PlayerProgress not found on this player!", this);
             }
+            Debug.Log("===ЗАГРУЗКА===: PlayerSurvivalSystem Awake");
         }
 
         private void Start()

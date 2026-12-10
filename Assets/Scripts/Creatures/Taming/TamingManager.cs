@@ -46,6 +46,8 @@ namespace Assets.Scripts.Creatures.Taming
             _saveDirectory = Path.Combine(Application.persistentDataPath, "Taming");
             if (!Directory.Exists(_saveDirectory))
                 Directory.CreateDirectory(_saveDirectory);
+
+            Debug.Log("===ЗАГРУЗКА===: TamingManager Initialize");
         }
 
         private void OnDestroy()

@@ -62,8 +62,7 @@ namespace Assets.Scripts.Core
             Instance = this;
             // НЕ создаём менеджеры здесь. GameAssets может быть ещё не готов
             // (порядок Awake в Unity не гарантирован между объектами).
-
-            // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: WorldBootstrap Awake");
+            Debug.Log("===ЗАГРУЗКА===: WorldBootstrap Awake");
         }
 
         private void Start()
@@ -98,7 +97,7 @@ namespace Assets.Scripts.Core
             CreateWorldManagers();
 
 
-            // === НОВОЕ: Проверка режима и спавн игрока ===
+            // Проверка режима и спавн игрока 
             bool isMultiplayer = NetworkManager.Singleton != null &&
                                  (NetworkManager.Singleton.IsHost || NetworkManager.Singleton.IsClient);
 
@@ -246,15 +245,19 @@ namespace Assets.Scripts.Core
 
         private void CreateWorldManagers()
         {
+            // Управляет сохранением и загрузкой трупов игроков и существ.
             CorpseManager = gameObject.AddComponent<CorpseManager>();
             CorpseManager.Initialize();
 
+            // Управляет сохранением и загрузкой сумок с вещами. 
             LootBagManager = gameObject.AddComponent<LootBagManager>();
             LootBagManager.Initialize();
 
+            // Управляет сохранением и загрузкой прирученных и приручаемых существ.
             TamingManager = gameObject.AddComponent<TamingManager>();
             TamingManager.Initialize();
 
+            // Управляет сохранением и загрузкой построек мира через чанковую систему.
             WorldManager = gameObject.AddComponent<WorldManager>();
             WorldManager.Initialize(_chunkSize, _loadRadiusInChunks, _saveInterval);
 

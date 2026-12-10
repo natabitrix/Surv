@@ -161,6 +161,8 @@ namespace Assets.Scripts.Player
                 RegisterInRegistry();
                 LoadData();
             }
+
+            Debug.Log("===ЗАГРУЗКА===: PlayerProgress Awake");
         }
 
         private IEnumerator Start()

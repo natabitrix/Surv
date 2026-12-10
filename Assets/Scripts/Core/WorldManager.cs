@@ -62,6 +62,8 @@ namespace Assets.Scripts.Core
             this.chunkSize = chunkSize;
             this.loadRadiusInChunks = loadRadiusInChunks;
             this.saveInterval = saveInterval;
+
+            Debug.Log("===ЗАГРУЗКА===: WorldManager Initialize");
         }
 
         private void OnDestroy()
