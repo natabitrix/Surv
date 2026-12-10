@@ -1,6 +1,7 @@
 // Assets/Scripts/UI/RadialMenu/RadialMenuController.cs
 using System.Collections.Generic;
 using Assets.Scripts.Player;
+using Assets.Scripts.UI.Tooltip;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -29,6 +30,10 @@ namespace Assets.Scripts.UI.RadialMenuUI
 
         [Tooltip("Кнопка 'Назад'. Скрывается на корневом уровне.")]
         [SerializeField] private GameObject _backButton;
+
+        [Tooltip("Кнопка закрытия радиального меню. Если она внутри RadialMenuController._menuRoot — " +
+                 "уберите это поле и подписку, пусть RadialMenuController сам подписывает.")]
+        [SerializeField] private Button closeRadialMenuButton;
 
         [Header("Layout")]
         [Tooltip("Радиус, на котором располагаются кнопки.")]
@@ -60,6 +65,19 @@ namespace Assets.Scripts.UI.RadialMenuUI
                 return;
             }
             Instance = this;
+        }
+
+
+        private void Start()
+        {
+            if (closeRadialMenuButton != null)
+            {
+                closeRadialMenuButton.onClick.RemoveAllListeners();
+                closeRadialMenuButton.onClick.AddListener(Close);
+                TooltipTrigger.AddTooltip(closeRadialMenuButton.gameObject, "Закрыть");
+                if (closeRadialMenuButton.GetComponent<ButtonScaleEffect>() == null)
+                    closeRadialMenuButton.gameObject.AddComponent<ButtonScaleEffect>();
+            }
         }
 
         private void OnDestroy()
@@ -109,6 +127,8 @@ namespace Assets.Scripts.UI.RadialMenuUI
             _context = null;
             ClearButtons();
             if (_menuRoot != null) _menuRoot.SetActive(false);
+            if (TooltipManager.Instance != null) TooltipManager.Instance.HideTooltip();
+            if (ContextMenuManager.Instance != null) ContextMenuManager.Instance.Hide();
         }
 
         /// <summary>

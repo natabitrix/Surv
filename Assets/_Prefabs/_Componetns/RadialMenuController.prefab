@@ -50,6 +50,7 @@ MonoBehaviour:
   _buttonPrefab: {fileID: 4078619252415148607, guid: cbc118b3925c7e449a01f17b5fd2b072, type: 3}
   _titleText: {fileID: 7176204275430354607}
   _backButton: {fileID: 0}
+  closeRadialMenuButton: {fileID: 202723552880541257}
   _radius: 160
   _startAngleDeg: 0
   _maxButtonsPerRing: 12
@@ -139,7 +140,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1643195585923775101}
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 0, y: 0, z: 0}
   m_ConstrainProportionsScale: 0

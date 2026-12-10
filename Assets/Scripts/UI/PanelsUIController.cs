@@ -56,11 +56,6 @@ namespace Assets.Scripts.UI
             }
         }
 
-        [Header("Радиальное меню")]
-        [Tooltip("Кнопка закрытия радиального меню. Если она внутри RadialMenuController._menuRoot — " +
-                 "уберите это поле и подписку, пусть RadialMenuController сам подписывает.")]
-        [SerializeField] private Button closeRadialMenuButton;
-
         // [Header("Другие менеджеры (сцена)")]
         // [Tooltip("Менеджер тултипов. Обычно на сцене, не на игроке.")]
         // private TooltipManager _tooltipManager;
@@ -89,8 +84,6 @@ namespace Assets.Scripts.UI
         private void Start()
         {
             _ = _inventoryManager;
-
-            WireRadialMenuButtons();
         }
 
         private void OnDestroy()
@@ -380,10 +373,6 @@ namespace Assets.Scripts.UI
             _isRadialMenuOpened = false;
             PanelMode(false);
 
-            // if (_tooltipManager != null) _tooltipManager.HideTooltip();
-            if (TooltipManager.Instance != null) TooltipManager.Instance.HideTooltip();
-            if (ContextMenuManager.Instance != null) ContextMenuManager.Instance.Hide();
-
             _input?.ForceResetInteract();
         }
 
@@ -424,18 +413,6 @@ namespace Assets.Scripts.UI
         }
 
         // === ВСПОМОГАТЕЛЬНОЕ ===
-
-        private void WireRadialMenuButtons()
-        {
-            if (closeRadialMenuButton != null)
-            {
-                closeRadialMenuButton.onClick.RemoveAllListeners();
-                closeRadialMenuButton.onClick.AddListener(CloseRadialMenu);
-                TooltipTrigger.AddTooltip(closeRadialMenuButton.gameObject, "Закрыть");
-                if (closeRadialMenuButton.GetComponent<ButtonScaleEffect>() == null)
-                    closeRadialMenuButton.gameObject.AddComponent<ButtonScaleEffect>();
-            }
-        }
 
         /// <summary>
         /// Обновляет превью персонажа. Вызывается по событиям экипировки.

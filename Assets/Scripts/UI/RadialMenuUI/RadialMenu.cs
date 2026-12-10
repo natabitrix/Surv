@@ -148,9 +148,7 @@ namespace Assets.Scripts.Interactables
                 structure.ExecuteRadialAction(actionId);
                 return;
             }
-
-
-
+            
             Debug.Log($"[RadialMenu] Action: {actionId} (нет Creature — структура/предмет)");
         }
 
