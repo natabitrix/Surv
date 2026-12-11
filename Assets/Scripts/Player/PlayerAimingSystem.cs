@@ -39,29 +39,95 @@ namespace Assets.Scripts.Player
         private float _currentFov = 60f;
         private float _blendTime = 0.15f;
         private bool _fovInitialized = false;
+        private bool _isBound;
+        private bool _isActive;
 
+        /// <summary>True после Bind() — ссылки назначены.</summary>
+        public bool IsBound => _isBound;
+
+        /// <summary>True после Activate() — прицеливание работает.</summary>
+        public bool IsActive => _isActive;
+
+        /// <summary>
+        /// Только кэш компонентов СВОЕГО объекта. PanelsUIController резолвится
+        /// в Activate(), когда сценовые менеджеры гарантированно созданы.
+        /// </summary>
         private void Awake()
         {
-            _input = GetComponent<PlayerInputHandler>();
-            if (_input == null)
-                Debug.LogError($"[PlayerAimingSystem] Нет PlayerInputHandler на {gameObject.name}!");
-
-            _equipment = GetComponent<PlayerEquipment>();
-            if (_equipment == null)
-                Debug.LogError($"[PlayerAimingSystem] Нет PlayerEquipment на {gameObject.name}!");
-
+            _input         = GetComponent<PlayerInputHandler>();
+            _equipment     = GetComponent<PlayerEquipment>();
             _cameraManager = GetComponent<CameraManager>();
+
+            if (_input == null)
+                Debug.LogError($"[PlayerAimingSystem] PlayerInputHandler is missing on {gameObject.name}!", this);
+            if (_equipment == null)
+                Debug.LogError($"[PlayerAimingSystem] PlayerEquipment is missing on {gameObject.name}!", this);
             if (_cameraManager == null)
-                Debug.LogError($"[PlayerAimingSystem] Нет CameraManager на {gameObject.name}!");
+                Debug.LogError($"[PlayerAimingSystem] CameraManager is missing on {gameObject.name}!", this);
+        }
+
+        /// <summary>
+        /// Шаг 3 оркестратора: привязка систем своего игрока.
+        /// Для чужих болванчиков НЕ вызывается.
+        /// </summary>
+        public void Bind(PlayerInputHandler input, PlayerEquipment equipment, CameraManager camera)
+        {
+            _input         = input     != null ? input     : _input;
+            _equipment     = equipment != null ? equipment : _equipment;
+            _cameraManager = camera    != null ? camera    : _cameraManager;
+            _isBound = true;
+        }
+
+        /// <summary>
+        /// Шаг 5 оркестратора: включает прицеливание локального игрока.
+        /// Резолвит UI-менеджер. Идемпотентно.
+        /// </summary>
+        public void Activate()
+        {
+            if (_isActive) return;
+
+            if (!_isBound || _cameraManager == null)
+            {
+                Debug.LogError("[PlayerAimingSystem] Activate вызван до Bind()!", this);
+                return;
+            }
 
             _panelsUIController = PanelsUIController.Instance;
             if (_panelsUIController == null)
-                Debug.LogError($"[PlayerAimingSystem] PanelsUIController is NULL!", this);
+                Debug.LogWarning("[PlayerAimingSystem] PanelsUIController.Instance == null на момент Activate.", this);
 
+            _isActive = true;
+        }
+
+        /// <summary>
+        /// Выключает прицеливание: сбрасывает зум и скрывает прицел.
+        /// Вызывается для болванчика, при смерти и при деспавне.
+        /// </summary>
+        public void Deactivate()
+        {
+            _isActive = false;
+
+            // Сброс зума к базовому, чтобы чужая камера не осталась с изменённым FOV
+            if (IsAiming)
+            {
+                IsAiming = false;
+                OnAimingChanged?.Invoke(false);
+            }
+
+            if (IsCrosshairVisible)
+            {
+                IsCrosshairVisible = false;
+                OnCrosshairVisibilityChanged?.Invoke(false);
+            }
+
+            _targetFov = _baseFov;
+            _currentFov = _baseFov;
+            ApplyFovToActiveCamera();
         }
 
         private void Update()
         {
+            if (!_isActive) return;
             UpdateCrosshairVisibility();
             UpdateAiming();
             UpdateFovBlend();
@@ -186,5 +252,15 @@ namespace Assets.Scripts.Player
             lens.FieldOfView = _currentFov;
             cam.Lens = lens;
         }
+
+        /// <summary>
+        /// Сброс состояния при уничтожении объекта игрока.
+        /// </summary>
+        private void OnDestroy()
+        {
+            _isActive = false;
+            _isBound = false;
+        }
+
     }
 }

@@ -36,6 +36,15 @@ namespace Assets.Scripts.Player
         private bool _subscribed = false;
         private int _lastHurtClipIndex = -1;
 
+        private bool _isBound;
+        private bool _isActive;
+
+        /// <summary>True после Bind() — система выживания привязана.</summary>
+        public bool IsBound => _isBound;
+
+        /// <summary>True после Activate() — фидбек обслуживает локального игрока.</summary>
+        public bool IsActive => _isActive;
+
         private void Awake()
         {
             _impulseSource = GetComponent<CinemachineImpulseSource>();
@@ -53,23 +62,64 @@ namespace Assets.Scripts.Player
             }
         }
 
-        private void OnEnable()
+        /// <summary>
+        /// Шаг 3 оркестратора: привязка системы выживания своего игрока.
+        /// Для чужих болванчиков НЕ вызывается.
+        /// </summary>
+        public void Bind(PlayerSurvivalSystem survival)
         {
-            TrySubscribe();
+            _survivalSystem = survival != null ? survival : _survivalSystem;
+            _isBound = true;
         }
 
-        private void Start()
+        /// <summary>
+        /// Шаг 5 оркестратора: включает фидбек локального игрока и подписывается на урон.
+        /// Идемпотентно.
+        /// </summary>
+        public void Activate()
         {
+            if (_isActive) return;
+
+            if (!_isBound || _survivalSystem == null)
+            {
+                Debug.LogError("[PlayerDamageFeedback] Activate вызван до Bind()!", this);
+                return;
+            }
+
             TrySubscribe();
+            _isActive = true;
         }
 
-        private void OnDisable()
+        /// <summary>
+        /// Выключает фидбек: снимает подписку и гасит вспышку.
+        /// Вызывается для болванчика, при смерти и при деспавне.
+        /// </summary>
+        public void Deactivate()
+        {
+            _isActive = false;
+            Unsubscribe();
+            _currentVignetteAlpha = 0f;
+            SetVignetteAlpha(0f);
+        }
+
+        /// <summary>
+        /// Снимает подписку на урон. Безопасно вызывать повторно.
+        /// </summary>
+        private void Unsubscribe()
         {
             if (_subscribed && _survivalSystem != null)
-            {
                 _survivalSystem.OnPlayerDamaged -= HandlePlayerDamaged;
-                _subscribed = false;
-            }
+            _subscribed = false;
+        }
+
+        /// <summary>
+        /// Снятие подписки и гашение вспышки при выключении компонента (смерть/деспавн).
+        /// </summary>
+        private void OnDisable()
+        {
+            Unsubscribe();
+            _currentVignetteAlpha = 0f;
+            SetVignetteAlpha(0f);
         }
 
         private void TrySubscribe()
@@ -83,6 +133,8 @@ namespace Assets.Scripts.Player
 
         private void Update()
         {
+            if (!_isActive) return;
+
             if (_currentVignetteAlpha > 0f)
             {
                 _currentVignetteAlpha = Mathf.Max(0f, _currentVignetteAlpha - _flashFadeSpeed * Time.deltaTime);
@@ -92,13 +144,9 @@ namespace Assets.Scripts.Player
 
         private void HandlePlayerDamaged(float damage)
         {
-            // ПРАВКА (Пункт 11c-1): показываем фидбек только если это LocalPlayer.
-            // Иначе при ударе по болванчику краснота появляется у тебя на экране.
-            if (PlayerController.LocalPlayer != null && 
-                PlayerController.LocalPlayer.GetComponent<PlayerSurvivalSystem>() != this._survivalSystem)
-            {
-                return; 
-            }
+            // Фидбек только у активного локального игрока.
+            // Болванчик не активирован оркестратором — сюда не попадёт.
+            if (!_isActive) return;
             
             // 1. Тряска камеры
             if (_impulseSource != null)

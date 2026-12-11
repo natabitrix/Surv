@@ -17,7 +17,7 @@ namespace Assets.Scripts.Core
 
         [Tooltip("Количество слотов инвентаря трупа (существа и игрока).")]
         [Min(1)] public int corpseInventorySize = 100;
-        
+
         [Header("Session Mode")]
         [Tooltip("Если true — проект в режиме мультиплеера. " +
                  "Пауза НЕ останавливает симуляцию, смерть НЕ останавливает время. " +
@@ -43,5 +43,48 @@ namespace Assets.Scripts.Core
 
         [Tooltip("Размер пула стрел (создаются заранее).")]
         public int arrowPoolPrewarm = 20;
+
+        // ==========================================
+        // === SPAWN REGIONS ===
+        // ==========================================
+
+        [Header("Spawn Regions")]
+        [Tooltip("Регионы спавна нового персонажа / после смерти. " +
+                 "Каждый регион содержит несколько точек — игрок выберет регион, " +
+                 "а конкретная точка определится случайно.")]
+        public SpawnRegion[] spawnRegions = new SpawnRegion[]
+        {
+            new SpawnRegion
+            {
+                regionId = "beach",
+                displayName = "Побережье",
+                spawnPoints = new Vector3[]
+                {
+                    new Vector3(140f, 15f, 0f),
+                    new Vector3(160f, 12f, 30f),
+                    new Vector3(120f, 14f, -20f)
+                }
+            },
+            new SpawnRegion
+            {
+                regionId = "forest",
+                displayName = "Лес",
+                spawnPoints = new Vector3[]
+                {
+                    new Vector3(300f, 45f, 200f),
+                    new Vector3(280f, 50f, 180f)
+                }
+            }
+        };
+
+        /// <summary>
+        /// Fallback-точка спавна, если_regions пуст или регион не найден.
+        /// </summary>
+        [Tooltip("Точка спавна по умолчанию, если регионы не настроены.")]
+        public Vector3 defaultSpawnPoint = new Vector3(140f, 15f, 0f);
+
+
     }
+
+
 }

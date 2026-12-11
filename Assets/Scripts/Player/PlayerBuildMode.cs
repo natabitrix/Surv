@@ -1,19 +1,23 @@
 // Assets/Scripts/Building/PlayerBuildMode.cs
 using System;
 using System.Collections;
-using System.Net.Http.Headers;
+using System.Collections.Generic;
 using Assets.Scripts.Core;
 using Assets.Scripts.Interactables;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
-using Assets.Scripts.Player;
 using Assets.Scripts.Structures;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace Assets.Scripts.Player
 {
-
+    /// <summary>
+    /// Режим строительства: превью структуры, снапинг к точкам крепления,
+    /// валидация позиции, размещение и расход чертежа из инвентаря.
+    /// Компонент пассивен: в Awake только кэш, запуск через Bind()/Activate()
+    /// из оркестратора PlayerInitializer.
+    /// </summary>
     public class PlayerBuildMode : MonoBehaviour
     {
         [Header("Grid & Layers")]
@@ -33,6 +37,18 @@ namespace Assets.Scripts.Player
 
         private PlayerInputHandler _inputHandler;
         private InventoryManager _inventoryManager;
+        private PlayerProgress _progress;
+        private Camera _mainCamera;
+
+        private bool _isBound;          // ссылки назначены оркестратором
+        private bool _isActivated;      // компонент обслуживает локального игрока
+        private bool _subscribed;       // подписка на расход предметов оформлена
+
+        /// <summary>True после Bind() — ссылки на системы своего игрока назначены.</summary>
+        public bool IsBound => _isBound;
+
+        /// <summary>True после Activate() — режим стройки доступен этому игроку.</summary>
+        public bool IsActivated => _isActivated;
 
         // === КЭШИРОВАНИЕ ВЫСОТ ===
         private float _cachedFoundationHeight = 0.7f;
@@ -40,6 +56,7 @@ namespace Assets.Scripts.Player
 
         private Item _currentBlueprint;
         private GameObject _previewInstance;
+        private readonly List<Material> _previewMaterials = new();
         private bool _isActive = false;
         private bool _isPositionValid = false;
         private bool _isRotationEnabled = false;
@@ -70,48 +87,157 @@ namespace Assets.Scripts.Player
             Foundation, Wall, Ceiling, Door, DoorFrame, Gate, GateFrame
         }
 
-        void Awake()
-        {
-            // _inputHandler = GetComponent<PlayerInputHandler>();
-            // if (_inputHandler == null)
-            //     Debug.LogError($"PlayerBuildMode is missing on {gameObject.name}!", this);
 
-            // _inventoryManager = FindAnyObjectByType<InventoryManager>();
-            // if (_inventoryManager == null)
+        /// <summary>
+        /// Только кэш компонентов СВОЕГО объекта игрока.
+        /// Никаких обращений к PlayerController.LocalPlayer: на хосте живут болванчики
+        /// клиентов, и через LocalPlayer они получили бы ввод и инвентарь хоста.
+        /// </summary>
+        private void Awake()
+        {
+            _inputHandler = GetComponent<PlayerInputHandler>();
+            _playerController = GetComponent<PlayerController>();
+            _progress = GetComponent<PlayerProgress>();
+            _inventoryManager = GetComponent<InventoryManager>();
+
+            if (_inputHandler == null)
+                Debug.LogError($"[PlayerBuildMode] PlayerInputHandler is missing on {gameObject.name}!", this);
+            if (_playerController == null)
+                Debug.LogError($"[PlayerBuildMode] PlayerController is missing on {gameObject.name}!", this);
+            if (_inventoryManager == null)
+                Debug.LogError($"[PlayerBuildMode] InventoryManager is missing on {gameObject.name}!", this);
+        }
+
+        /// <summary>
+        /// Шаг 3 оркестратора: привязка систем своего игрока. Только сохранение ссылок.
+        /// Для чужих болванчиков НЕ вызывается.
+        /// </summary>
+        public void Bind(PlayerController controller, PlayerProgress progress,
+                         InventoryManager inventory, PlayerInputHandler input)
+        {
+            _playerController = controller != null ? controller : _playerController;
+            _progress = progress != null ? progress : _progress;
+            _inventoryManager = inventory != null ? inventory : _inventoryManager;
+            _inputHandler = input != null ? input : _inputHandler;
+            _isBound = true;
+        }
+
+        /// <summary>
+        /// Шаг 5 оркестратора: разрешает режим стройки локальному игроку.
+        /// Подписывается на расход предмета из слота (уведомление приходит от InventoryManager).
+        /// Идемпотентно.
+        /// </summary>
+        public void Activate()
+        {
+            if (_isActivated) return;
+
+            if (!_isBound || _inventoryManager == null)
+            {
+                Debug.LogError("[PlayerBuildMode] Activate вызван до Bind()!", this);
+                return;
+            }
+
+            CacheMainCamera();
+
+            // if (_inventoryManager != null)
             // {
-            //     Debug.LogError("[PlayerBuildMode] InventoryManager not found in scene!");
+            //     _inventoryManager.OnStructurePlaced += HandleStructureConsumed;
+            //     _subscribed = true;
             // }
 
-
+            _isActivated = true;
         }
 
-        private IEnumerator Start()
+        /// <summary>
+        /// Запрещает режим стройки: выходит из него, убирает превью и снимает подписки.
+        /// Вызывается для болванчика, при смерти и при деспавне.
+        /// </summary>
+        public void Deactivate()
         {
-            while (PlayerController.LocalPlayer == null)
-                yield return null;
+            if (_isActive) ExitBuildMode();
 
-            var localPlayer = PlayerController.LocalPlayer;   // читаем ПОСЛЕ цикла
-
-            _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
-            if (_inputHandler == null)
-                Debug.LogError($"PlayerBuildMode is missing on {gameObject.name}!", this);
-
-            var progress = localPlayer.GetComponent<PlayerProgress>();
-            _inventoryManager = progress.inventoryManager;
-            // if (_inventoryManager == null)
-            //     Debug.LogError("[PlayerBuildMode] InventoryManager not found in scene!");
+            // Unsubscribe();
+            DestroyPreview();
+            _isActivated = false;
         }
-        
+
+        /// <summary>
+        /// Кэширует основную камеру. Camera.main внутри делает поиск по тегу,
+        /// а в режиме стройки он вызывался бы десятки раз за кадр.
+        /// </summary>
+        private void CacheMainCamera()
+        {
+            _mainCamera = Camera.main;
+            if (_mainCamera == null)
+                Debug.LogWarning("[PlayerBuildMode] Camera.main не найдена на момент Activate.", this);
+        }
+
+        /// <summary>
+        /// Снимает подписку на расход предметов. Безопасно вызывать повторно.
+        /// </summary>
+        // private void Unsubscribe()
+        // {
+        //     if (_subscribed && _inventoryManager != null)
+        //         _inventoryManager.OnStructurePlaced -= HandleStructureConsumed;
+        //     _subscribed = false;
+        // }
+
+        /// <summary>
+        /// Уборка при уничтожении объекта игрока: превью не должно остаться в сцене.
+        /// </summary>
+        private void OnDestroy()
+        {
+            // Unsubscribe();
+            DestroyPreview();
+            ReleasePreviewMaterials();
+            _isActivated = false;
+            _isBound = false;
+        }
+
+        /// <summary>
+        /// Обрабатывает уведомление о размещении структуры: списывает ОДИН предмет
+        /// из того слота, из которого был взят чертёж, и сохраняет прогресс.
+        /// Единственная точка расхода — раньше это делал InventoryManager по UI-выбору.
+        /// </summary>
+        private void HandleStructureConsumed()
+        {
+            if (!_isActivated || ActiveBuildSlotIndex < 0 || _progress == null) return;
+
+            SlotOwner owner = ActiveBuildSlotIndex < 10 ? SlotOwner.Hotbar : SlotOwner.Inventory;
+            int localIndex = ActiveBuildSlotIndex < 10 ? ActiveBuildSlotIndex : ActiveBuildSlotIndex - 10;
+
+            var data = owner == SlotOwner.Hotbar
+                ? _progress.hotbarInventoryData
+                : _progress.mainInventoryData;
+
+            if (data?.slots == null || localIndex >= data.slots.Count) return;
+
+            data.RemoveItemFromSlot(localIndex, 1);
+            data.NotifyChanged();
+            InventoryEventsHub.Instance?.Notify(owner == SlotOwner.Hotbar
+                ? InventoryChangeKind.HotbarInventory
+                : InventoryChangeKind.MainInventory);
+
+            _progress.Save("PlayerBuildMode.StructurePlaced");
+        }
+
+        /// <summary>
+        /// Обновляет превью, валидность позиции и обрабатывает ввод режима стройки.
+        /// Работает только у активного локального игрока в режиме стройки.
+        /// </summary>
         void Update()
         {
+            if (!_isActivated) return;
             if (!_isActive || _currentBlueprint == null || _currentBlueprint.placeablePrefab == null)
                 return;
 
-            if (TryGetComponent<PlayerController>(out var pc)) _playerController = pc;
-
             if (_playerController != null && _playerController.LockCamera) return;
 
+            if (_mainCamera == null) CacheMainCamera();
+            if (_mainCamera == null) return;
+
             StructureType buildType = GetStructureType(_currentBlueprint);
+
             CalculatePreviewPlacement(buildType);
             EnsurePreviewExists();
             UpdatePreviewTransform();
@@ -127,7 +253,6 @@ namespace Assets.Scripts.Player
             // Ручное вращение превью мышью (только для фундамента/ворот)
             if (_placementState == PlacementState.Rotating && IsRotationModeStructure())
             {
-                // float mouseXDelta = Input.GetAxis("Mouse X");
                 float mouseXDelta = mouseDelta.x; // ДЕРГАНИЕ!
                 _currentRotationY += mouseXDelta * _rotationSensitivity;
                 _currentRotationY = Mathf.Repeat(_currentRotationY, 360f);
@@ -155,9 +280,6 @@ namespace Assets.Scripts.Player
 
         private void CalculatePreviewPlacement(StructureType type)
         {
-
-            // Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition); // старая система
-
             // Получаем позицию курсора из новой системы
             Vector2 mousePos2D = Mouse.current?.position.ReadValue() ?? Vector2.zero;
             // Преобразуем в Vector3 и добавляем смещение
@@ -663,17 +785,49 @@ namespace Assets.Scripts.Player
             _previewInstance.transform.rotation = _previewRotation;
         }
 
+        /// <summary>
+        /// Назначает превью полупрозрачный материал. Созданные экземпляры материалов
+        /// кэшируются в _previewMaterials и уничтожаются вместе с превью —
+        /// иначе каждое включение режима стройки текло бы новыми Material.
+        /// </summary>
         private void ApplyPreviewMaterial(GameObject target)
         {
-            Material baseMat = previewMaterial != null ? previewMaterial : new Material(Shader.Find("Standard"));
-            if (baseMat == null) return;
+            Material baseMat = previewMaterial;
+            if (baseMat == null)
+            {
+                Debug.LogWarning("[PlayerBuildMode] previewMaterial не назначен в инспекторе!", this);
+                return;
+            }
 
             foreach (var renderer in target.GetComponentsInChildren<Renderer>())
             {
-                Material instanceMat = new Material(baseMat);
-                instanceMat.color = validColor;
+                var instanceMat = new Material(baseMat) { color = validColor };
+                _previewMaterials.Add(instanceMat);
                 renderer.material = instanceMat;
             }
+        }
+
+        /// <summary>
+        /// Уничтожает GameObject превью и созданные для него материалы.
+        /// </summary>
+        private void DestroyPreview()
+        {
+            if (_previewInstance != null)
+            {
+                Destroy(_previewInstance);
+                _previewInstance = null;
+            }
+            ReleasePreviewMaterials();
+        }
+
+        /// <summary>
+        /// Освобождает экземпляры материалов превью.
+        /// </summary>
+        private void ReleasePreviewMaterials()
+        {
+            foreach (var mat in _previewMaterials)
+                if (mat != null) Destroy(mat);
+            _previewMaterials.Clear();
         }
 
         private void UpdatePreviewColor(bool isValid)
@@ -690,6 +844,7 @@ namespace Assets.Scripts.Player
 
         private void HandleInput()
         {
+            if (_inputHandler == null) return;
             bool mouseLBClick = _inputHandler.attack;
             bool mouseRBClick = _inputHandler.rightClick;
             if (mouseRBClick)
@@ -738,13 +893,21 @@ namespace Assets.Scripts.Player
                     _currentBlueprint.placeablePrefab.CompareTag("GateFrame"));
         }
 
+        /// <summary>
+        /// Включает режим стройки для указанного чертежа и слота инвентаря.
+        /// Доступен только активированному локальному игроку.
+        /// </summary>
         public void StartBuildMode(Item blueprint, int slotIndex)
         {
+            if (!_isActivated) return;
+
             if (blueprint?.placeablePrefab == null)
             {
-                Debug.LogError("Blueprint has no preview model!");
+                Debug.LogError("[PlayerBuildMode] Blueprint has no preview model!");
                 return;
             }
+
+            if (_mainCamera == null) CacheMainCamera();
 
             _currentBlueprint = blueprint;
             ActiveBuildSlotIndex = slotIndex;
@@ -755,6 +918,9 @@ namespace Assets.Scripts.Player
             OnBuildActive?.Invoke();
         }
 
+        /// <summary>
+        /// Выключает режим стройки: убирает превью, сбрасывает чертёж и точку крепления.
+        /// </summary>
         public void ExitBuildMode()
         {
             _isActive = false;
@@ -762,20 +928,27 @@ namespace Assets.Scripts.Player
             _baseObject = null;
             _activeSnapPoint = null;
             _placementState = PlacementState.Positioning;
+            _isRotationEnabled = false;
 
-            if (_previewInstance != null)
-            {
-                Destroy(_previewInstance);
-                _previewInstance = null;
-            }
+            DestroyPreview();
 
             ActiveBuildSlotIndex = -1;
             OnBuildExit?.Invoke();
         }
 
+        /// <summary>
+        /// Размещает структуру в мире, регистрирует её в WorldManager
+        /// и связывает с базовым объектом (для логики разрушения и сейва).
+        /// </summary>
         private void PlaceStructure()
         {
             if (_previewInstance == null || !_isPositionValid) return;
+
+            if (WorldManager.Instance == null)
+            {
+                Debug.LogError("[PlayerBuildMode] WorldManager.Instance == null — структура не размещена.", this);
+                return;
+            }
 
             GameObject placed = Instantiate(
                 _currentBlueprint.placeablePrefab,
@@ -783,34 +956,52 @@ namespace Assets.Scripts.Player
                 _previewInstance.transform.rotation
             );
 
+            string parentId = null;
+
             if (_baseObject != null)
             {
                 StructureAttachment attachment = placed.AddComponent<StructureAttachment>();
                 attachment.attachedTo = _baseObject;
                 attachment.snapPoint = _activeSnapPoint;
+
+                // ФИКС: раньше parentId всегда был null, и связь база→структура
+                // не попадала в сейв — после перезагрузки стены теряли опору.
+                parentId = WorldManager.Instance.GetStructureId(_baseObject);
             }
 
-            // === СОХРАНЕНИЕ ===
-            string parentId = null;
-            WorldManager.Instance.RegisterStructure(placed, _currentBlueprint.Id, parentId);
+            WorldManager.Instance.RegisterStructure(placed, _currentBlueprint.Id, parentId, _progress.PlayerId);
 
-
+            HandleStructureConsumed();
             OnStructurePlaced?.Invoke();
         }
 
+        /// <summary>
+        /// Выходит из режима стройки, если чертёж закончился в своём слоте.
+        /// Читает контейнер напрямую: InventoryManager.GetSlotByIndex работает
+        /// с UI-выбором и для этой проверки не подходит.
+        /// </summary>
         private void CheckItemCountAndExit()
         {
-            if (_inventoryManager == null || ActiveBuildSlotIndex < 0) return;
+            if (ActiveBuildSlotIndex < 0 || _progress == null) return;
 
-            // Получаем текущий слот через менеджер
-            var slot = _inventoryManager.GetSlotByIndex(_inventoryManager.GetLocalSlotIndex(ActiveBuildSlotIndex,
-                ActiveBuildSlotIndex < 10 ? SlotOwner.Hotbar : SlotOwner.Inventory));
+            InventorySlot slot = null;
 
-            // Если слот пуст или предмета нет — выходим из режима стройки
-            if (slot == null || slot.IsEmpty || slot.count <= 0)
+            if (ActiveBuildSlotIndex < 10)
             {
-                ExitBuildMode();
+                var hotbar = _progress.hotbarInventoryData;
+                if (hotbar?.slots != null && ActiveBuildSlotIndex < hotbar.slots.Count)
+                    slot = hotbar.slots[ActiveBuildSlotIndex];
             }
+            else
+            {
+                int mainIndex = ActiveBuildSlotIndex - 10;
+                var main = _progress.mainInventoryData;
+                if (main?.slots != null && mainIndex < main.slots.Count)
+                    slot = main.slots[mainIndex];
+            }
+
+            if (slot == null || slot.IsEmpty || slot.count <= 0)
+                ExitBuildMode();
         }
 
         public static GameObject FindChildWithTag(GameObject parent, string tag)

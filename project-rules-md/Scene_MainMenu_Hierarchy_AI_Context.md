@@ -1,35 +1,16 @@
-﻿# Scene: MainMenu (max_depth=4)
-- 📦GameAssets (GameAssets, LoadingScreenManager, AudioManager, LanguageManager)
-  - LoadingScreenCanvas [OFF] (Canvas, CanvasScaler, GraphicRaycaster, CanvasRenderer)
-    - LoadingScreenBackground [OFF] (CanvasRenderer, Image)
-      - LoadingScreenContent [OFF] (CanvasRenderer, ContentSizeFitter, LayoutElement, VerticalLayoutGroup)
-        - Status Text (TMP) [OFF] (CanvasRenderer, TextMeshProUGUI)
-    - LoadingScreenProggressBar [OFF] (CanvasRenderer, Image, LayoutElement)
-- MainMenuManager (MainMenuManager, SettingsPanelController)
-- MainMenuCanvas [OFF] (Canvas, CanvasScaler, GraphicRaycaster, CanvasRenderer)
-  - FullOverlay [OFF] (CanvasRenderer, Image)
-    - MainMenuPanel [OFF] (CanvasRenderer, ContentSizeFitter, LayoutElement, VerticalLayoutGroup)
-      - PanelBg [OFF] (CanvasRenderer, Image, Shadow, LayoutElement, LayoutElement)
-        - PanelBgMask [OFF] (CanvasRenderer, Image, RectMask2D)
-      - Buttons [OFF] (VerticalLayoutGroup)
-        - Title [OFF]
-        - StartHostButton [OFF] (CanvasRenderer, Button)
-        - StartClientButton [OFF] (CanvasRenderer, Button)
-        - StartSingleButton [OFF] (CanvasRenderer, Button)
-        - SettingsButton [OFF] (CanvasRenderer, Button)
-        - ExitGameButton [OFF] (CanvasRenderer, Button)
-    - SettingsPanel [OFF] (CanvasRenderer, VerticalLayoutGroup)
-      - PanelBg [OFF] (CanvasRenderer, Image, Shadow, LayoutElement, LayoutElement)
-        - PanelBgMask [OFF] (CanvasRenderer, Image, RectMask2D)
-      - Title [OFF]
-        - Title Text (TMP) [OFF] (CanvasRenderer, TextMeshProUGUI)
-      - Settings [OFF] (GridLayoutGroup, SettingsPanelController)
-        - Language [OFF]
-        - Volume [OFF]
-      - ApplyButtons [OFF] (HorizontalLayoutGroup)
-        - ApplyButton [OFF] (CanvasRenderer, Button)
-        - CanselButton [OFF] (CanvasRenderer, Button)
-- Main Camera (Camera, AudioListener, UniversalAdditionalCameraData)
-- Directional Light (Light, UniversalAdditionalLightData)
-- EventSystem (EventSystem, InputSystemUIInputModule)
-- NetworkStarter (NetworkManager, UnityTransport, MainMenuNetwork)
+﻿# Player Prefab
+- PlayerController (PlayerController, PlayerProgress, PlayerSurvivalSystem, PlayerInteraction, NetworkObject, PlayerNetworkIdentity, NetworkTransform, PlayerInputHandler, CameraManager, PlayerEquipment, PlayerRangedCombat, PlayerBuildMode, ItemHandler, ItemUsageSystem, ItemUsageRouter, PlayerAimingSystem, PlayerDamageFeedback, CinemachineImpulseSource, RidingController, CharacterController, CapsuleCollider, PlayerInput, BasicRigidBodyPush, NetworkAnimator)
+  - ThirdPersonPlayerFollowCamera (CinemachineCamera, CinemachineFollow, CinemachineRotateWithFollowTarget, CinemachineDeoccluder, CinemachineImpulseListener)
+  - FirstPersonCamera (CinemachineCamera, CinemachineFollow, CinemachineRotateWithFollowTarget, CinemachineDeoccluder, CinemachineImpulseListener)
+  - SelfieCamera (CinemachineCamera, CinemachineImpulseListener, SelfieCameraOrbit)
+  - PlayerCameraRoot
+  - PlayerCharacter (Animator, AnimationEvents)
+    - Mesh (SkinnedMeshRenderer)
+    - metarig.004
+      - spine
+  - Directional Light (Light, UniversalAdditionalLightData)
+  - InteractionCanvas (Canvas, CanvasScaler, GraphicRaycaster)
+    - InteractionUI [OFF]
+      - Text (TMP) [OFF] (CanvasRenderer, TextMeshProUGUI)
+  - DamageVignetteCanvas (Canvas, CanvasScaler, GraphicRaycaster)
+    - DamageVignette (CanvasRenderer, Image)

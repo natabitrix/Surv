@@ -90,11 +90,14 @@ namespace Assets.Scripts.UI
 
         public void OnRespawnButtonClick()
         {
-            // PlayerSurvivalSystem.Respawn() вызовет OnPlayerRespawned →
-            // UIManager.HandlePlayerRespawned → DeathScreenManager.Hide()
-            var _survivalSystem = _playerController.GetComponent<PlayerSurvivalSystem>();
-            if (_survivalSystem != null)
-                _survivalSystem.Respawn();
+            var survivalSystem = _playerController.GetComponent<PlayerSurvivalSystem>();
+            if (survivalSystem == null) return;
+
+            // Здесь пока передаем null (используется первый регион).
+            // Когда сделаешь карту выбора регионов, замени null на selectedRegionId.
+            string selectedRegionId = null; 
+            
+            survivalSystem.Respawn(selectedRegionId);
         }
 
         public void OnQuitToMainMenuButtonClick()
@@ -102,7 +105,7 @@ namespace Assets.Scripts.UI
             SetRealPause(false);
             SetCursorVisible(false);
 
-           var playerProgress = _playerController.GetComponent<PlayerProgress>();
+            var playerProgress = _playerController.GetComponent<PlayerProgress>();
 
             if (playerProgress != null)
             {

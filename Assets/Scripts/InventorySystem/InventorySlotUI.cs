@@ -61,7 +61,7 @@ namespace Assets.Scripts.InventorySystem
         private InventoryManager _inventoryManager;
         private TooltipTrigger _tooltipTrigger;
         private PlayerInputHandler _inputHandler;
-        private ItemUsageRouter _itemUsageRouter;
+        private PlayerItemUsageRouter _itemUsageRouter;
 
         // Заменяем ссылки на MonoBehaviour индексами и флагами
         private bool IsChestSlot => owner == SlotOwner.Chest;
@@ -90,7 +90,7 @@ namespace Assets.Scripts.InventorySystem
             if (localPlayer != null)
             {
                 _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
-                _itemUsageRouter = localPlayer.GetComponent<ItemUsageRouter>();
+                _itemUsageRouter = localPlayer.GetComponent<PlayerItemUsageRouter>();
                 _progress = localPlayer.GetComponent<PlayerProgress>();
             }
         }
@@ -116,7 +116,7 @@ namespace Assets.Scripts.InventorySystem
             if (localPlayer != null)
             {
                 _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
-                _itemUsageRouter = localPlayer.GetComponent<ItemUsageRouter>();
+                _itemUsageRouter = localPlayer.GetComponent<PlayerItemUsageRouter>();
                 _progress = localPlayer.GetComponent<PlayerProgress>();
             }
         }
@@ -142,7 +142,7 @@ namespace Assets.Scripts.InventorySystem
             if (localPlayer != null)
             {
                 _inputHandler = localPlayer.GetComponent<PlayerInputHandler>();
-                _itemUsageRouter = localPlayer.GetComponent<ItemUsageRouter>();
+                _itemUsageRouter = localPlayer.GetComponent<PlayerItemUsageRouter>();
                 _progress = localPlayer.GetComponent<PlayerProgress>();
             }
         }
@@ -174,7 +174,7 @@ namespace Assets.Scripts.InventorySystem
             CleanupDragContext();
             RefreshAllUIs();
         }
-        
+
         private void EnsureReferences()
         {
             // if (_inventoryManager == null)

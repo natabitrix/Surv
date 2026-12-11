@@ -30,7 +30,19 @@ namespace Assets.Scripts.Player
         [Header("References")]
         private PlayerInputHandler _input;
         private PlayerController _playerController;
+        private PlayerEquipment _equipment;
+        private PlayerProgress _progress;
         private PanelsUIController _panelsUIController;
+
+        private bool _isBound;      // ссылки на системы игрока назначены оркестратором
+        private bool _isActive;     // Update/ввод разрешены (только локальный владелец)
+        private bool _subscribed;   // подписки на события ввода оформлены
+
+        /// <summary>True после Bind() — ссылки на системы игрока назначены.</summary>
+        public bool IsBound => _isBound;
+
+        /// <summary>True после Activate() — компонент обрабатывает ввод и лучи.</summary>
+        public bool IsActive => _isActive;
 
         [Header("Raycast Settings")]
         [SerializeField] private LayerMask _interactableLayers;
@@ -54,9 +66,6 @@ namespace Assets.Scripts.Player
         [Range(0, 1)] public float TakeDamageAudioVolume = 0.5f;
         public AudioClip DeathAudioClip;
         [Range(0, 1)] public float DeathAudioVolume = 0.5f;
-
-        private PlayerMovementSettings _settings;
-        private LayerMask _waterLayers;
 
         // === Цели ===
         private List<IInteractable> _allTargets = new List<IInteractable>();
@@ -83,75 +92,176 @@ namespace Assets.Scripts.Player
         private Corpse _currentlyDraggingCorpse;
         private PauseManager _pauseManager;
 
+        /// <summary>
+        /// Только кэш компонентов СВОЕГО объекта игрока.
+        /// Никаких обращений к PlayerController.LocalPlayer: на хосте живут болванчики
+        /// клиентов, и через LocalPlayer они получили бы голову и UI хоста.
+        /// Логика запуска — в Bind()/Activate(), которые дёргает PlayerInitializer.
+        /// </summary>
         private void Awake()
         {
             _input = GetComponent<PlayerInputHandler>();
+            _playerController = GetComponent<PlayerController>();
+            _equipment = GetComponent<PlayerEquipment>();
+            _progress = GetComponent<PlayerProgress>();
+
             if (_input == null)
-                Debug.LogError($"PlayerInputHandler is missing on {gameObject.name}!", this);
-        }
-
-        private void Start()
-        {
-
-            _playerController = PlayerController.LocalPlayer;
-
-            // Если LocalPlayer еще не назначен, значит это не наш игрок (или порядок Awake такой)
+                Debug.LogError($"[PlayerInteraction] PlayerInputHandler is missing on {gameObject.name}!", this);
             if (_playerController == null)
-            {
-                // Для второго игрока это нормально, так как он отключен
-                Debug.LogWarning($"[PlayerInteraction] LocalPlayer is null in Awake for {gameObject.name}. Skipping initialization.", this);
-                return;
-            }
+                Debug.LogError($"[PlayerInteraction] PlayerController is missing on {gameObject.name}!", this);
 
-            _playerAnimator = _playerController.PlayerAnimator;
-            _playerHead = _playerController.Head;
-
+            _playerAnimator = _playerController != null ? _playerController.PlayerAnimator : null;
+            _playerHead = _playerController != null ? _playerController.Head : null;
             _hasAnimator = _playerAnimator != null;
             _animIDPickup = Animator.StringToHash("Pickup");
             _animIDOpenInventory = Animator.StringToHash("OpenInventory");
-
-            _settings = _playerController.settings;
-            _waterLayers = _settings.WaterLayers;
-
-            _pauseManager = PauseManager.Instance;
-            if (_pauseManager == null)
-                Debug.LogError($"[PlayerInteraction] PauseManager is NULL!", this);
-
-            _panelsUIController = PanelsUIController.Instance;
-            if (_panelsUIController == null)
-                Debug.LogError($"[PlayerInteraction] PanelsUIController is NULL!", this);
 
             if (_interactionUI != null)
                 _interactionUI.SetActive(false);
         }
 
-        private void OnEnable()
+        /// <summary>
+        /// Шаг 3 оркестратора: привязка систем игрока. Только сохранение ссылок,
+        /// без побочных эффектов. Для чужих болванчиков НЕ вызывается.
+        /// </summary>
+        public void Bind(PlayerController controller, PlayerProgress progress, PlayerEquipment equipment)
         {
-            // Добавляем проверку: если _input не найден, выходим
-            if (_input == null) return;
+            _playerController = controller != null ? controller : _playerController;
+            _progress = progress != null ? progress : _progress;
+            _equipment = equipment != null ? equipment : _equipment;
+
+            if (_playerController != null)
+            {
+                _playerAnimator = _playerController.PlayerAnimator;
+                _playerHead = _playerController.Head;
+                _hasAnimator = _playerAnimator != null;
+            }
+
+            _isBound = true;
+        }
+
+        /// <summary>
+        /// Шаг 5 оркестратора: включает взаимодействие локального игрока.
+        /// Резолвит сценовые UI-менеджеры (к этому моменту они уже созданы),
+        /// оформляет подписки на ввод. Идемпотентно.
+        /// </summary>
+        public void Activate()
+        {
+            if (_isActive) return;
+
+            if (!_isBound || _playerController == null)
+            {
+                Debug.LogError("[PlayerInteraction] Activate вызван до Bind()!", this);
+                return;
+            }
+
+            _pauseManager = PauseManager.Instance;
+            if (_pauseManager == null)
+                Debug.LogWarning("[PlayerInteraction] PauseManager.Instance == null на момент Activate.", this);
+
+            _panelsUIController = PanelsUIController.Instance;
+            if (_panelsUIController == null)
+                Debug.LogError("[PlayerInteraction] PanelsUIController.Instance == null!", this);
+
+            SubscribeInput();
+            _isActive = true;
+        }
+
+        /// <summary>
+        /// Выключает взаимодействие: снимает подписки, сбрасывает цели и прячет подсказку.
+        /// Вызывается для болванчика, при смерти и при деспавне.
+        /// </summary>
+        public void Deactivate()
+        {
+            UnsubscribeInput();
+
+            _isActive = false;
+            _isInteractHeld = false;
+            _interactionHoldTimer = 0f;
+            _radialMenuOpenedThisHold = false;
+            _pendingInteractionTarget = null;
+            _hitCreature = null;
+            ClearTriggerTarget();
+
+            if (_interactionUI != null)
+                _interactionUI.SetActive(false);
+        }
+
+        /// <summary>
+        /// Оформляет подписки на события ввода. Безопасно вызывать повторно.
+        /// </summary>
+        private void SubscribeInput()
+        {
+            if (_subscribed || _input == null) return;
 
             _input.OnInteractPressed += HandleInteractStarted;
             _input.OnInteractTriggered += HandleInteractHeld;
             _input.OnInteractStopPressed += HandleInteractEnded;
             _input.OnTargetInventoryPressed += HandleTargetInventory;
+            _subscribed = true;
         }
 
-        private void OnDisable()
+        /// <summary>
+        /// Снимает подписки на события ввода. Безопасно вызывать повторно.
+        /// </summary>
+        private void UnsubscribeInput()
         {
-            // Добавляем проверку: если _input не найден, выходим
-            if (_input == null) return;
+            if (!_subscribed || _input == null)
+            {
+                _subscribed = false;
+                return;
+            }
 
             _input.OnInteractPressed -= HandleInteractStarted;
             _input.OnInteractTriggered -= HandleInteractHeld;
             _input.OnInteractStopPressed -= HandleInteractEnded;
             _input.OnTargetInventoryPressed -= HandleTargetInventory;
-
-            HandleMenuClosed();
+            _subscribed = false;
         }
 
+        /// <summary>
+        /// Подписки оформляются только в Activate(). Здесь лишь восстанавливаем их,
+        /// если компонент был выключен и включён обратно уже активным игроком.
+        /// </summary>
+        private void OnEnable()
+        {
+            if (_isActive) SubscribeInput();
+        }
+
+        /// <summary>
+        /// Снятие подписок и сброс состояния при выключении компонента (смерть/деспавн).
+        /// </summary>
+        private void OnDisable()
+        {
+            UnsubscribeInput();
+            HandleMenuClosed();
+
+            _isInteractHeld = false;
+            _interactionHoldTimer = 0f;
+            _radialMenuOpenedThisHold = false;
+
+            if (_interactionUI != null)
+                _interactionUI.SetActive(false);
+        }
+
+        /// <summary>
+        /// Финальная уборка. Ссылки берём из кэша Awake — соседние компоненты
+        /// во время OnDestroy могут быть уже уничтожены.
+        /// </summary>
+        private void OnDestroy()
+        {
+            UnsubscribeInput();
+            _isActive = false;
+            _isBound = false;
+        }
+
+        /// <summary>
+        /// Лучи поиска целей, подсказки и удержание E.
+        /// Работает только у активного локального игрока.
+        /// </summary>
         private void Update()
         {
-
+            if (!_isActive) return;
             bool isPauseOpened = _pauseManager != null && _pauseManager.IsPauseOpened();
             bool isPanelOpened = _panelsUIController != null && _panelsUIController.IsPanelOpened();
 
@@ -176,8 +286,6 @@ namespace Assets.Scripts.Player
 
         private void CheckRadialMenuTargetDistance()
         {
-            if (_playerController != GetComponent<PlayerController>()) return;
-
             if (_panelsUIController == null || !_panelsUIController.IsRadialMenuOpened()) return;
 
             var target = _panelsUIController.RadialMenuCurrentTargetGO;
@@ -195,8 +303,6 @@ namespace Assets.Scripts.Player
 
         private void CheckInventoryTargetDistance()
         {
-            if (_playerController != GetComponent<PlayerController>()) return;
-
             if (_panelsUIController == null || !_panelsUIController.IsInventoryOpened()) return;
 
             var source = ChestUIManager.Instance?.CurrentSource;
@@ -218,7 +324,7 @@ namespace Assets.Scripts.Player
             if (_isInteractHeld)
             {
                 _interactionHoldTimer += Time.deltaTime;
-  
+
                 if (_interactionHoldTimer >= _holdThreshold && !_radialMenuOpenedThisHold)
                 {
                     OpenRadialMenuIfAvailable();
@@ -235,7 +341,7 @@ namespace Assets.Scripts.Player
             if (_panelsUIController != null)
             {
                 _panelsUIController.OpenRadialMenu(targetGO);
-                
+
             }
         }
 
@@ -250,16 +356,10 @@ namespace Assets.Scripts.Player
         // Зажимаем E
         private void HandleInteractStarted()
         {
-            // ПРАВКА (11c-4): Диагностика потери атаки
-            if (PlayerController.LocalPlayer == null)
-                Debug.LogWarning("[PlayerInteraction] LocalPlayer is NULL!");
+            if (!_isActive) return;
 
-            if (PlayerController.LocalPlayer != null && !PlayerController.LocalPlayer.enabled)
-                Debug.LogWarning("[PlayerInteraction] LocalPlayer is DISABLED!");
-
-            // ПРАВКА (11c-3): если LocalPlayer отключен (умер), игнорируем ввод
-            if (PlayerController.LocalPlayer == null || !PlayerController.LocalPlayer.enabled)
-                return;
+            // Мёртв/выключен — ввод игнорируем (проверяем СВОЙ контроллер).
+            if (_playerController == null || !_playerController.enabled) return;
 
             // В инвентаре мир не трогаем
             if (_panelsUIController != null && _panelsUIController.IsPanelOpened())
@@ -274,18 +374,21 @@ namespace Assets.Scripts.Player
 
         }
 
-        // Держим E
-        private void HandleInteractHeld()
-        {
-        }
+        /// <summary>
+        /// Кадровое событие удержания E. Логика удержания считается в HandleHoldLogic(),
+        /// обработчик оставлен для совместимости с PlayerInputHandler.
+        /// </summary>
+        private void HandleInteractHeld() { }
 
         // Отпускаем E
         private void HandleInteractEnded()
         {
+            if (!_isActive) return;
+
             _isInteractHeld = false;
 
             // Если это был принудительный сброс (клик по меню) — игнорируем
-            if (_input.IsForceReset) return;
+            if (_input != null && _input.IsForceReset) return;
 
             if (_radialMenuOpenedThisHold)
             {
@@ -337,7 +440,7 @@ namespace Assets.Scripts.Player
                     {
                         // interactable.Creature.Riding.Mount(_playerController);
                         interactable.Creature.Riding.RequestMount(_playerController);
-                        
+
                         HandleMenuClosed();
                         _interactionHoldTimer = 0f;
                         _radialMenuOpenedThisHold = false;
@@ -367,6 +470,7 @@ namespace Assets.Scripts.Player
 
         private void HandleTargetInventory()
         {
+            if (!_isActive) return;
 
             if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
             {
@@ -430,9 +534,9 @@ namespace Assets.Scripts.Player
 
             if (target == null) { Debug.Log("[OnInteractFinished] target == null"); return; }
 
-            Debug.Log($"[OnInteractFinished] target={target.GetType().Name}, " +
-                      $"mb.enabled={(target is MonoBehaviour m ? m.enabled : true)}, " +
-                      $"allTargets=[{string.Join(", ", _allTargets.ConvertAll(t => t.GetType().Name))}]");
+            // Debug.Log($"[OnInteractFinished] target={target.GetType().Name}, " +
+            //           $"mb.enabled={(target is MonoBehaviour m ? m.enabled : true)}, " +
+            //           $"allTargets=[{string.Join(", ", _allTargets.ConvertAll(t => t.GetType().Name))}]");
 
             var context = new InteractContext
             {
@@ -557,7 +661,7 @@ namespace Assets.Scripts.Player
 
         private void OpenRadialMenuIfAvailable()
         {
- 
+
             if (_panelsUIController != null && _panelsUIController.IsPanelOpened())
                 return;
 
@@ -692,7 +796,6 @@ namespace Assets.Scripts.Player
 
                 if (!isActive)
                 {
-                    Debug.Log($"[UI] Цель {target.GetType().Name} неактивна!");
                     continue;
                 }
 
@@ -876,9 +979,9 @@ namespace Assets.Scripts.Player
 
             if (hitSomething && hitPosition.HasValue)
             {
-                var equipment = GetComponent<PlayerEquipment>();
+                var equipment = _equipment;
                 var slot = equipment?.GetCurrentEquippedSlot();
-                var progress = GetComponent<PlayerProgress>();
+                var progress = _progress;
 
                 if (slot != null && slot.item != null && slot.currentDurability > 0)
                 {
@@ -942,7 +1045,7 @@ namespace Assets.Scripts.Player
             Item equippedItem = GetEquippedTool();
             if (equippedItem == null) return;
 
-            var equipment = GetComponent<PlayerEquipment>();
+            var equipment = _equipment;
             if (equipment == null || equipment.toolAttachPoint == null) return;
 
             Transform toolParent = equipment.toolAttachPoint;
@@ -1110,7 +1213,7 @@ namespace Assets.Scripts.Player
 
         private Item GetEquippedTool()
         {
-            var equipment = GetComponent<PlayerEquipment>();
+            var equipment = _equipment;
             if (equipment != null && equipment.IsEquipped)
             {
                 var item = equipment.GetCurrentItem();
@@ -1118,16 +1221,6 @@ namespace Assets.Scripts.Player
                     return item;
             }
             return null;
-        }
-
-        private AttackAnimationType GetEquippedToolType()
-        {
-            var item = GetEquippedTool();
-
-            if (item != null)
-                return item.attackAnimation;
-
-            return AttackAnimationType.Fists;
         }
 
         public void RegisterDraggingCorpse(Corpse corpse)
@@ -1168,7 +1261,6 @@ namespace Assets.Scripts.Player
 
             _currentlyDraggingCorpse.StabilizeRagdoll(shouldStabilize);
 
-            _currentlyDraggingCorpse.StabilizeRagdoll(true);
         }
 
 #if UNITY_EDITOR

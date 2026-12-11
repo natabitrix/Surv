@@ -71,8 +71,6 @@ namespace Assets.Scripts.Player
         public BeginnerItems[] beginnerItems;
         public bool GiveBeginnerItemsToPlayer = false;
 
-        private Vector3 defaultPlayerSpawnPoint = new(140f, 15f, 0f);
-
         private PlayerController _playerController;
         private InventoryManager _inventoryManager;
 
@@ -120,17 +118,9 @@ namespace Assets.Scripts.Player
         /// False у чужих болванчиков — они прогресс не грузят вообще.
         /// </summary>
         public bool IsIdentityReady => _identityReady;
+        private bool _isDummy = false;          // чужой болванчик: сейвы не читаем и не пишем
+        public bool IsDummy => _isDummy;
 
-        // private string GetSaveFileName()
-        // {
-        //     // Если есть постоянный ID персонажа — используем его.
-        //     // Это гарантирует, что сейв не потеряется при смене OwnerClientId.
-        //     if (LocalProfile.HasCharacter)
-        //         return $"Player_{LocalProfile.CharacterId}.save";
-
-        //     // Фолбэк для сингла или старых сейвов
-        //     return $"Player_{_playerId}.save";
-        // }
         private string GetSaveFileName() => $"Player_{_playerId}.save";
 
         public const int INVENTORY_SIZE = 100;
@@ -142,71 +132,17 @@ namespace Assets.Scripts.Player
         private bool _identityReady = false;   // персонаж подтверждён, можно грузить/писать
         private bool _pendingFirstSave = false;   // новый игрок: сохранить после готовности компонентов
 
+        /// <summary>
+        /// Только подготовка справочников и контейнеров статов.
+        /// Загрузка сейва и регистрация в реестре — исключительно через PlayerInitializer.
+        /// </summary>
         private void Awake()
         {
             StatConfigManager.Initialize();
             InitializeLevelTable();
             InitializeStats();
-
-            // Только сингл: здесь мы точно знаем, что это наш игрок.
-            // В мультиплеере (хост/клиент) ждём SetPlayerId из PlayerNetworkIdentity —
-            // иначе болванчик чужого игрока зарегистрируется под нашим GUID.
-            bool networkActive = Unity.Netcode.NetworkManager.Singleton != null
-                                 && Unity.Netcode.NetworkManager.Singleton.IsListening;
-
-            if (!networkActive && LocalProfile.HasCharacter)
-            {
-                _playerId = LocalProfile.CharacterId;
-                _identityReady = true;
-                RegisterInRegistry();
-                LoadData();
-            }
-
-            Debug.Log("===ЗАГРУЗКА===: PlayerProgress Awake");
         }
 
-        private IEnumerator Start()
-        {
-            if (_identityReady)
-            {
-                // ДОБАВЛЕНО (Шаг 3.1b): если engramData пуст (GameAssets не был готов в Awake) —
-                // доинициализировать, когда GameAssets точно готов.
-                if (engramData != null && engramData.slots != null && engramData.slots.Count == 0)
-                {
-                    engramData.InitializeFromDatabase(GameAssets.Instance?.RecipeDatabase);
-                    UpdateEngramAvailability();
-                    // уведомить хаб, что энграммы появились
-                    InventoryEventsHub.Instance?.Notify(InventoryChangeKind.Engrams);
-                }
-
-                // ДОБАВЛЕНО (фикс): если инвентарь не загрузился в Awake (itemDb == null) — доинициализировать
-                if (GameAssets.Instance != null && _loadedSaveData != null)
-                {
-                    var itemDb = GameAssets.Instance.ItemDatabase;
-                    if (itemDb != null)
-                    {
-                        // Если слоты пустые, но в сейве были предметы — перезагрузить
-                        bool hotbarEmpty = hotbarInventoryData == null || hotbarInventoryData.slots.TrueForAll(s => s.IsEmpty);
-                        bool mainEmpty = mainInventoryData == null || mainInventoryData.slots.TrueForAll(s => s.IsEmpty);
-                        bool saveHadItems = (_loadedSaveData.hotbar?.slots?.Length > 0) || (_loadedSaveData.mainInventory?.slots?.Length > 0);
-
-                        if ((hotbarEmpty || mainEmpty) && saveHadItems)
-                        {
-                            hotbarInventoryData?.FromSerializable(_loadedSaveData.hotbar, itemDb.ItemLookup);
-                            mainInventoryData?.FromSerializable(_loadedSaveData.mainInventory, itemDb.ItemLookup);
-                            InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
-                        }
-                    }
-                }
-            }
-
-            // Ждем, пока PlayerController зарегистрируется
-            while (_playerController == null)
-                yield return null;
-
-            ShowLevelUpNote(playSound: false);
-            OnPlayerLoaded?.Invoke();
-        }
 
         private void LateUpdate()
         {
@@ -220,27 +156,35 @@ namespace Assets.Scripts.Player
         }
 
         /// <summary>
-        /// Пункт 1: назначает PlayerId, пришедший из PlayerNetworkIdentity (OwnerClientId).
-        /// Должен вызываться ДО первого Save() и после Awake — иначе у всех игроков
-        /// одинаковый player_001 и одинаковый файл сейва.
+        /// Шаг 1 оркестратора: назначает идентичность персонажа.
+        /// Для владельца регистрирует прогресс в глобальном реестре.
+        /// Для болванчика (isDummy=true) — только временный ID, без реестра и без файлов.
+        /// Данные НЕ загружает.
         /// </summary>
-        public void SetPlayerId(string playerId)
+        public void AssignIdentity(string playerId, bool isDummy = false)
         {
-            if (string.IsNullOrEmpty(playerId)) return;
+            if (string.IsNullOrEmpty(playerId))
+            {
+                Debug.LogError("[PlayerProgress] AssignIdentity: пустой playerId!", this);
+                return;
+            }
+
             if (_identityReady && _playerId == playerId) return;
 
             if (_progressByPlayerId.TryGetValue(_playerId, out var old) && old == this)
                 _progressByPlayerId.Remove(_playerId);
 
             _playerId = playerId;
+            _isDummy = isDummy;
             _identityReady = true;
-            RegisterInRegistry();
-
             _isNewPlayer = false;
             _loadedSaveData = null;
-            LoadData();
-            OnPlayerLoaded?.Invoke();
-            InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
+
+            if (!_isDummy) RegisterInRegistry();
+
+            // Синхронизируем идентичность контроллера и статик LocalPlayer.
+            var pc = GetComponent<PlayerController>();
+            if (pc != null) pc.SetPlayerId(playerId, !_isDummy);
         }
 
         private void RegisterInRegistry()
@@ -253,8 +197,17 @@ namespace Assets.Scripts.Player
             _progressByPlayerId[_playerId] = this;
         }
 
-        void LoadData()
+
+
+        /// <summary>
+        /// Шаг 2 оркестратора: читает сейв с диска или создаёт нового персонажа.
+        /// Заполняет контейнеры инвентаря/энграмм и статы прогресса.
+        /// НЕ применяет позицию/экипировку и НЕ трогает PlayerSurvivalSystem.
+        /// </summary>
+        public void LoadData()
         {
+            if (!_identityReady || _isDummy) return;
+
             // === ШАГ 1: контейнеры создаются ОДИН РАЗ, дальше — только очистка ===
             if (hotbarInventoryData == null) hotbarInventoryData = new InventoryData(10);
             else hotbarInventoryData.Clear(10);
@@ -306,14 +259,6 @@ namespace Assets.Scripts.Player
 
                 UpdateEngramAvailability();
 
-                // ИЗМЕНЕНО (Шаг 3.2): берём свой _playerController, а не LocalPlayer
-                var pc = _playerController;
-                if (pc != null)
-                {
-                    var survival = pc.GetComponent<PlayerSurvivalSystem>();
-                    if (survival != null)
-                        survival.LoadFrom(saveData);
-                }
             }
             else
             {
@@ -331,9 +276,9 @@ namespace Assets.Scripts.Player
                 UpdateEngramAvailability();
 
                 GiveBeginnerItems();
-                // Save("PlayerProgress.LoadData");
+
                 _pendingFirstSave = true;   // позиции/инвентаря ещё нет — сохраним позже
-                TryFlushFirstSave();
+
             }
 
             // ДОБАВЛЕНО (Шаг 2.2): загрузка завершена — обновить всё
@@ -341,62 +286,91 @@ namespace Assets.Scripts.Player
         }
 
         /// <summary>
-        /// Первый сейв нового персонажа пишем только когда готовы и контроллер, и инвентарь.
-        /// Иначе в файл уйдёт дефолтная позиция и пустая экипировка.
+        /// Отложенный первый сейв нового персонажа.
+        /// Вызывается оркестратором после шага 5, когда позиция, экипировка и статы уже применены.
+        /// Повторные вызовы безопасны.
         /// </summary>
-        private void TryFlushFirstSave()
+        public void FlushFirstSave()
         {
             if (!_pendingFirstSave) return;
-            if (!_identityReady) return;
+            if (!_identityReady || _isDummy) return;
             if (_playerController == null || _inventoryManager == null) return;
 
             _pendingFirstSave = false;
             Save("PlayerProgress.FirstSave");
         }
 
-        void ApplyData()
+        /// <summary>
+        /// Шаг 4 оркестратора: применяет позицию/поворот, восстанавливает экипировку
+        /// и конфигурирует статы выживания. Здесь же survival.MarkReady() —
+        /// с этого момента Update() выживания получает право обрабатывать смерть.
+        /// В конце публикует OnPlayerLoaded и уведомление уровня.
+        /// </summary>
+        public void ApplyVisualsAndStats()
         {
-            // Чужой болванчик: идентичность не подтверждена, сейв не грузился.
-            // Применять нечего — выходим молча, это нормальное состояние.
-            if (!_identityReady) return;
+            if (!_identityReady || _isDummy) return;
 
             if (_playerController == null)
             {
-                Debug.LogError("[PlayerProgress] ApplyData: _playerController null!");
+                Debug.LogError("[PlayerProgress] ApplyVisualsAndStats: _playerController null!", this);
                 return;
             }
 
             if (_isNewPlayer)
             {
-                _playerController.transform.position = defaultPlayerSpawnPoint;
-                // Debug.Log($"[PlayerProgress] Новый игрок — позиция: {defaultPlayerSpawnPoint}");
+                var spawnPos = SpawnPointRegistry.GetNewPlayerSpawnPoint();
+                Debug.Log($"[PlayerProgress] Новый игрок — спавн в {spawnPos}");
+                _playerController.transform.position = spawnPos;
             }
             else if (_loadedSaveData != null)
             {
                 _playerController.transform.position = new Vector3(
                     _loadedSaveData.playerPositionX,
                     _loadedSaveData.playerPositionY,
-                    _loadedSaveData.playerPositionZ
-                );
+                    _loadedSaveData.playerPositionZ);
 
-                // поворот
                 _playerController.transform.rotation = Quaternion.Euler(
                     _loadedSaveData.playerRotationX,
                     _loadedSaveData.playerRotationY,
-                    _loadedSaveData.playerRotationZ
-                );
-
-                // Debug.Log($"[PlayerProgress] Позиция загружена: {_playerController.transform.position}");
+                    _loadedSaveData.playerRotationZ);
             }
             else
             {
-                Debug.LogError($"[PlayerProgress] _loadedSaveData is null!");
+                Debug.LogError("[PlayerProgress] ApplyVisualsAndStats: _loadedSaveData is null!", this);
             }
 
             if (_inventoryManager != null && _loadedSaveData != null)
-            {
                 _inventoryManager.EquipSavedEquippedItem(_loadedSaveData);
+
+            // Статы выживания: Configure + разрешение обработки смерти.
+            var survival = _playerController.GetComponent<PlayerSurvivalSystem>();
+            if (survival != null)
+            {
+                survival.Configure(_loadedSaveData);
+                survival.MarkReady();
             }
+            else
+            {
+                Debug.LogError("[PlayerProgress] ApplyVisualsAndStats: PlayerSurvivalSystem не найден!", this);
+            }
+
+            // === Повторная инициализация энграмм ===
+            // Если RecipeDatabase был недоступен в LoadData() (шаг 2), слоты остались пустыми.
+            // На шаге 4 GameAssets гарантированно готов — доинициализируем.
+            if (engramData != null && engramData.slots != null && engramData.slots.Count == 0)
+            {
+                var recipeDb = GameAssets.Instance?.RecipeDatabase;
+                if (recipeDb != null)
+                {
+                    engramData.InitializeFromDatabase(recipeDb);
+                    UpdateEngramAvailability();
+                    InventoryEventsHub.Instance?.Notify(InventoryChangeKind.Engrams);
+                }
+            }
+
+            ShowLevelUpNote(playSound: false);
+            OnPlayerLoaded?.Invoke();
+            InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
         }
 
         public void ReloadFromFile()
@@ -405,6 +379,7 @@ namespace Assets.Scripts.Player
             _isNewPlayer = false;
             _loadedSaveData = null;
             LoadData();
+            ApplyVisualsAndStats();   // позиция, экипировка, Configure + MarkReady
             OnPlayerLoaded?.Invoke();
             InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
         }
@@ -415,26 +390,14 @@ namespace Assets.Scripts.Player
         /// </summary>
         public PlayerSaveData GetLoadedSaveData() => _loadedSaveData;
 
-        public void RegisterPlayerController(PlayerController pc)
+        /// <summary>
+        /// Шаг 3 оркестратора: привязка контроллера и инвентаря к прогрессу.
+        /// Только сохранение ссылок — никаких ApplyData/Save/Equip.
+        /// </summary>
+        public void BindSystems(PlayerController controller, InventoryManager inventory)
         {
-            _playerController = pc;
-            ApplyData();
-            TryFlushFirstSave();
-        }
-
-        public void RegisterInventoryManager(InventoryManager manager)
-        {
-
-            _inventoryManager = manager;
-
-            // Если PlayerController уже готов, а InventoryManager только что зарегистрировался —
-            // доводим ApplyData до конца (экипировка).
-            if (_playerController != null && _loadedSaveData != null)
-            {
-                _inventoryManager.EquipSavedEquippedItem(_loadedSaveData);
-            }
-
-            TryFlushFirstSave();
+            _playerController = controller;
+            _inventoryManager = inventory;
         }
 
         public static void InitializeLevelTable()
@@ -749,7 +712,7 @@ namespace Assets.Scripts.Player
 
         public void Save(string noteFrom = "")
         {
-            if (!_identityReady) return; // ← НОВОЕ: не пишем player_001.sav
+            if (!_identityReady || _isDummy) return;  // не пишем player_001.sav
 
             // ДОБАВЛЕНО (Пункт 9): на клиенте в мультиплеере не пишем на диск — только сервер
             // if (SessionMode.IsMultiplayer && !SessionMode.IsServer)
@@ -768,6 +731,14 @@ namespace Assets.Scripts.Player
                 mainInventory = mainInventoryData.ToSerializable(INVENTORY_SIZE),
                 hotbarSlotMap = new Dictionary<string, int>(hotbarSlotMap),
                 engrams = engramData.ToSerializable(),
+
+                isDead = _loadedSaveData?.isDead ?? false,
+                killerId = _loadedSaveData?.killerId ?? "",
+
+                deathPositionX = _loadedSaveData?.deathPositionX ?? 0f,
+                deathPositionY = _loadedSaveData?.deathPositionY ?? 0f,
+                deathPositionZ = _loadedSaveData?.deathPositionZ ?? 0f,
+
             };
 
             // === ИСПРАВЛЕНИЕ: проверяем _playerController ===
@@ -801,9 +772,10 @@ namespace Assets.Scripts.Player
             {
                 Debug.LogWarning("[PlayerProgress] Save: позиция недоступна! Используется дефолтная.");
                 // Оставляем дефолтные значения из PlayerSaveData
-                saveData.playerPositionX = defaultPlayerSpawnPoint.x;
-                saveData.playerPositionY = defaultPlayerSpawnPoint.y;
-                saveData.playerPositionZ = defaultPlayerSpawnPoint.z;
+                var fallback = SpawnPointRegistry.GetNewPlayerSpawnPoint();
+                saveData.playerPositionX = fallback.x;
+                saveData.playerPositionY = fallback.y;
+                saveData.playerPositionZ = fallback.z;
 
             }
 
@@ -840,9 +812,47 @@ namespace Assets.Scripts.Player
 
         private void OnDestroy()
         {
-            // ДОБАВЛЕНО (Шаг 3.1): снять с реестра
+            // снять с реестра
             if (!string.IsNullOrEmpty(_playerId) && _progressByPlayerId.TryGetValue(_playerId, out var p) && p == this)
                 _progressByPlayerId.Remove(_playerId);
+        }
+
+
+        /// <summary>
+        /// Помечает персонажа как мёртвого во внутреннем состоянии.
+        /// Данные запишутся на диск при ближайшем Save().
+        /// </summary>
+        public void MarkAsDead(string killerId, Vector3 deathPos)
+        {
+            if (!_identityReady || _isDummy) return;
+
+            // Обновляем loadedSaveData, чтобы следующий Save() подхватил изменения
+            if (_loadedSaveData == null)
+                _loadedSaveData = new PlayerSaveData();
+
+            _loadedSaveData.isDead = true;
+            _loadedSaveData.killerId = killerId ?? "";
+            _loadedSaveData.deathPositionX = deathPos.x;
+            _loadedSaveData.deathPositionY = deathPos.y;
+            _loadedSaveData.deathPositionZ = deathPos.z;
+        }
+
+        /// <summary>
+        /// Снимает статус смерти во внутреннем состоянии.
+        /// Данные запишутся на диск при ближайшем Save().
+        /// </summary>
+        public void MarkAsAlive()
+        {
+            if (!_identityReady || _isDummy) return;
+
+            if (_loadedSaveData == null)
+                _loadedSaveData = new PlayerSaveData();
+
+            _loadedSaveData.isDead = false;
+            _loadedSaveData.killerId = "";
+            _loadedSaveData.deathPositionX = 0f;
+            _loadedSaveData.deathPositionY = 0f;
+            _loadedSaveData.deathPositionZ = 0f;
         }
 
     }
@@ -871,6 +881,19 @@ namespace Assets.Scripts.Player
 
         public int equippedSlotIndex = -1;
         public SlotOwner equippedSlotOwner = SlotOwner.Hotbar;
+
+        [Header("Death State")]
+        public bool isDead = false;           // Флаг: был ли сохранён мёртвым
+        public string killerId = "";          // GUID или имя убийцы (пусто = природа/баг)
+
+        public float deathPositionX = 0f;
+        public float deathPositionY = 0f;
+        public float deathPositionZ = 0f;
+
+        public long deathTimestampUtc;        // Время смерти (Unix time)
+
+        // Опционально: ссылка на ID трупа, если он ещё существует в мире
+        public string corpseInstanceId = "";
 
     }
 

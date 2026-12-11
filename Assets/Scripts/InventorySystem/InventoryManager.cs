@@ -1,5 +1,4 @@
 // Assets/Scripts/InventorySystem/InventoryManager.cs
-using System.Collections;
 using System.Collections.Generic;
 using Assets.Scripts.Core;
 using Assets.Scripts.Crafting;
@@ -9,12 +8,8 @@ using Assets.Scripts.Interactables;
 using Assets.Scripts.Items;
 using Assets.Scripts.Loot;
 using Assets.Scripts.Player;
-using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
-using TMPro;
-using Unity.VisualScripting;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace Assets.Scripts.InventorySystem
 {
@@ -26,121 +21,52 @@ namespace Assets.Scripts.InventorySystem
     /// </summary>
     public class InventoryManager : MonoBehaviour
     {
-        // === Ленивые ссылки на компоненты игрока ===
-        // Позволяют получать компоненты в любой момент, независимо от порядка Awake/Start.
-        // GetComponent кэшируется Unity, так что повторные вызовы дешёвые.
+        // === Ссылки на компоненты СВОЕГО объекта игрока ===
+        // Кэш заполняется в Awake через GetComponent. Никаких обращений к
+        // PlayerController.LocalPlayer: на хосте живут болванчики клиентов,
+        // и через LocalPlayer они получили бы инвентарь и сейв хоста.
 
         private PlayerController _playerController;
-        public PlayerController PlayerController
-        {
-            get
-            {
-                if (_playerController == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _playerController = lp;
-                }
-                return _playerController;
-            }
-        }
-
         private PlayerInputHandler _inputHandler;
-        public PlayerInputHandler InputHandler
-        {
-            get
-            {
-                if (_inputHandler == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _inputHandler = lp.GetComponent<PlayerInputHandler>();
-                }
-                return _inputHandler;
-            }
-        }
-
         private PlayerProgress _progress;
-        public PlayerProgress Progress
-        {
-            get
-            {
-                if (_progress == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _progress = lp.GetComponent<PlayerProgress>();
-                }
-                return _progress;
-            }
-        }
-
         private PlayerSurvivalSystem _survival;
-        public PlayerSurvivalSystem Survival
-        {
-            get
-            {
-                if (_survival == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _survival = lp.GetComponent<PlayerSurvivalSystem>();
-                }
-                return _survival;
-            }
-        }
-
         private PlayerEquipment _equipment;
-        public PlayerEquipment Equipment
-        {
-            get
-            {
-                if (_equipment == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _equipment = lp.GetComponent<PlayerEquipment>();
-                }
-                return _equipment;
-            }
-        }
-
         private PlayerBuildMode _buildMode;
-        public PlayerBuildMode BuildMode
-        {
-            get
-            {
-                if (_buildMode == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _buildMode = lp.GetComponent<PlayerBuildMode>();
-                }
-                return _buildMode;
-            }
-        }
+        private PlayerItemUsageSystem _itemUsage;
+        private PlayerItemUsageRouter _itemUsageRouter;
 
-        private ItemUsageSystem _itemUsage;
-        public ItemUsageSystem ItemUsage
-        {
-            get
-            {
-                if (_itemUsage == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _itemUsage = lp.GetComponent<ItemUsageSystem>();
-                }
-                return _itemUsage;
-            }
-        }
+        /// <summary>Контроллер этого же объекта игрока.</summary>
+        public PlayerController PlayerController => _playerController;
 
-        private ItemUsageRouter _itemUsageRouter;
-        public ItemUsageRouter ItemUsageRouter
-        {
-            get
-            {
-                if (_itemUsageRouter == null)
-                {
-                    var lp = PlayerController.LocalPlayer;
-                    if (lp != null) _itemUsageRouter = lp.GetComponent<ItemUsageRouter>();
-                }
-                return _itemUsageRouter;
-            }
-        }
+        /// <summary>Обработчик ввода этого же объекта игрока.</summary>
+        public PlayerInputHandler InputHandler => _inputHandler;
+
+        /// <summary>Прогресс этого игрока. Назначается оркестратором через Bind().</summary>
+        public PlayerProgress Progress => _progress;
+
+        /// <summary>Система выживания этого же объекта игрока.</summary>
+        public PlayerSurvivalSystem Survival => _survival;
+
+        /// <summary>Экипировка этого же объекта игрока.</summary>
+        public PlayerEquipment Equipment => _equipment;
+
+        /// <summary>Режим строительства этого же объекта игрока.</summary>
+        public PlayerBuildMode BuildMode => _buildMode;
+
+        /// <summary>Система использования предметов этого же объекта игрока.</summary>
+        public PlayerItemUsageSystem ItemUsage => _itemUsage;
+
+        /// <summary>Маршрутизатор использования предметов этого же объекта игрока.</summary>
+        public PlayerItemUsageRouter ItemUsageRouter => _itemUsageRouter;
+
+        private bool _isBound;
+        private bool _isActive;
+
+        /// <summary>True после Bind() — прогресс привязан оркестратором.</summary>
+        public bool IsBound => _isBound;
+
+        /// <summary>True после Activate() — UI создан, подписки оформлены, операции разрешены.</summary>
+        public bool IsActive => _isActive;
 
         // === UI-представление (префаб, создаётся для локального игрока) ===
         [Header("UI")]
@@ -159,48 +85,112 @@ namespace Assets.Scripts.InventorySystem
         private SlotOwner _selectedSlotOwner = SlotOwner.Inventory;
         private InventorySlotUI _selectedSlotUI = null;
 
+        /// <summary>
+        /// Только кэш компонентов своего объекта. Никакой логики, подписок и UI:
+        /// порядок запуска задаёт PlayerInitializer.
+        /// </summary>
         private void Awake()
         {
-            // Ленивые геттеры берут компоненты при первом обращении.
-            // Здесь — только ранняя валидация, чтобы ошибка вылезла сразу, а не при первом клике.
-            // if (PlayerController == null)
-            //     Debug.LogError("[InventoryManager] PlayerController not found on this object!", this);
-            // if (InputHandler == null)
-            //     Debug.LogError("[InventoryManager] PlayerInputHandler not found!", this);
-            // if (Progress == null)
-            //     Debug.LogError("[InventoryManager] PlayerProgress not found!", this);
+            _playerController = GetComponent<PlayerController>();
+            _inputHandler = GetComponent<PlayerInputHandler>();
+            _progress = GetComponent<PlayerProgress>();
+            _survival = GetComponent<PlayerSurvivalSystem>();
+            _equipment = GetComponent<PlayerEquipment>();
+            _buildMode = GetComponent<PlayerBuildMode>();
+            _itemUsage = GetComponent<PlayerItemUsageSystem>();
+            _itemUsageRouter = GetComponent<PlayerItemUsageRouter>();
+
+            if (_playerController == null)
+                Debug.LogError("[InventoryManager] PlayerController not found on this object!", this);
+            if (_progress == null)
+                Debug.LogError("[InventoryManager] PlayerProgress not found on this object!", this);
+            if (_itemUsageRouter == null)
+                Debug.LogError("[InventoryManager] ItemUsageRouter not found on this object!", this);
         }
 
-        private IEnumerator Start()
+        /// <summary>
+        /// Шаг 3 оркестратора: привязка инвентаря к прогрессу игрока.
+        /// Только сохранение ссылки — экипировка применяется в ApplyVisualsAndStats.
+        /// Для чужих болванчиков НЕ вызывается.
+        /// </summary>
+        public void Bind(PlayerProgress progress)
         {
-            // Ждем, пока LocalPlayer будет назначен (порядок Awake не гарантирован)
-            while (PlayerController.LocalPlayer == null) yield return null;
+            _progress = progress != null ? progress : _progress;
+            _isBound = true;
+        }
 
-            if (Progress == null)
+        /// <summary>
+        /// Шаг 5 оркестратора: активация инвентаря локального игрока.
+        /// Создаёт UI и оформляет подписки. Вызывать СТРОГО после ApplyVisualsAndStats(),
+        /// чтобы view получил уже заполненные статы выживания. Идемпотентно.
+        /// </summary>
+        public void Activate()
+        {
+            if (_isActive) return;
+
+            if (!_isBound || _progress == null)
             {
-                Debug.LogError("[InventoryManager] PlayerProgress not found! Make sure it's on the player prefab.");
-                yield break;
+                Debug.LogError("[InventoryManager] Activate вызван до Bind()!", this);
+                return;
             }
 
-            // Регистрируемся в прогрессе
-            Progress.RegisterInventoryManager(this);
-
-            // // UI инвентаря нужен только локальному игроку
-            // if (PlayerController == PlayerController.LocalPlayer)
             CreateView();
 
-            if (Equipment != null)
+            if (_equipment != null)
             {
-                Equipment.OnEquipped += RefreshAllUIs;
-                Equipment.OnUnequipped += RefreshAllUIs;
+                _equipment.OnEquipped += RefreshAllUIs;
+                _equipment.OnUnequipped += RefreshAllUIs;
             }
 
-            if (BuildMode != null)
+            if (_buildMode != null)
             {
-                BuildMode.OnBuildActive += RefreshAllUIs;
-                BuildMode.OnBuildExit += RefreshAllUIs;
-                BuildMode.OnStructurePlaced += HandleStructurePlaced;
+                _buildMode.OnBuildActive += RefreshAllUIs;
+                _buildMode.OnBuildExit += RefreshAllUIs;
+                // _buildMode.OnStructurePlaced += HandleStructurePlaced;
             }
+
+            _isActive = true;
+        }
+
+        /// <summary>
+        /// Деактивация инвентаря: снимает подписки и уничтожает UI.
+        /// Используется при смерти/деспавне, если объект игрока переиспользуется.
+        /// </summary>
+        public void Deactivate()
+        {
+            if (!_isActive) return;
+
+            UnsubscribeEvents();
+            DestroyView();
+            _isActive = false;
+        }
+
+        /// <summary>
+        /// Снимает подписки с систем игрока. Безопасно вызывать повторно.
+        /// </summary>
+        private void UnsubscribeEvents()
+        {
+            if (_equipment != null)
+            {
+                _equipment.OnEquipped -= RefreshAllUIs;
+                _equipment.OnUnequipped -= RefreshAllUIs;
+            }
+
+            if (_buildMode != null)
+            {
+                _buildMode.OnBuildActive -= RefreshAllUIs;
+                _buildMode.OnBuildExit -= RefreshAllUIs;
+                // _buildMode.OnStructurePlaced -= HandleStructurePlaced;
+            }
+        }
+
+        /// <summary>
+        /// Уничтожает экземпляр UI инвентаря (а не просто обнуляет ссылку).
+        /// </summary>
+        private void DestroyView()
+        {
+            if (_view != null) Destroy(_view.gameObject);
+            _view = null;
         }
 
         /// <summary>
@@ -338,32 +328,33 @@ namespace Assets.Scripts.InventorySystem
             ItemUsageRouter.UseItem(slot, _selectedSlotOwner, _selectedSlotIndex, _selectedSlotUI);
         }
 
-        private void HandleStructurePlaced()
-        {
-            if (_selectedSlotIndex < 0 || _selectedSlotUI == null) return;
-            if (Progress == null) return;
+        // private void HandleStructurePlaced()
+        // {
+        //     if (!_isActive) return;
+        //     if (_selectedSlotIndex < 0 || _selectedSlotUI == null) return;
+        //     if (Progress == null) return;
 
-            // Удаляем ОДНУ штуку из правильного контейнера
-            if (_selectedSlotOwner == SlotOwner.Hotbar)
-            {
-                Progress.hotbarInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
-                Progress.hotbarInventoryData.NotifyChanged();
-                InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
-            }
-            else if (_selectedSlotOwner == SlotOwner.Inventory)
-            {
-                Progress.mainInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
-                Progress.mainInventoryData.NotifyChanged();
-                InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
-            }
+        //     // Удаляем ОДНУ штуку из правильного контейнера
+        //     if (_selectedSlotOwner == SlotOwner.Hotbar)
+        //     {
+        //         Progress.hotbarInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
+        //         Progress.hotbarInventoryData.NotifyChanged();
+        //         InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
+        //     }
+        //     else if (_selectedSlotOwner == SlotOwner.Inventory)
+        //     {
+        //         Progress.mainInventoryData.RemoveItemFromSlot(_selectedSlotIndex, 1);
+        //         Progress.mainInventoryData.NotifyChanged();
+        //         InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
+        //     }
 
-            Progress.Save("InventoryManager.HandleStructurePlaced");
-        }
+        //     Progress.Save("InventoryManager.HandleStructurePlaced");
+        // }
 
         // === DROP ===
         public void DropItemFromSlot(int localSlotIndex, SlotOwner owner)
         {
-            if (Progress == null) return;
+            if (!_isActive || Progress == null) return;
 
             InventorySlot slot = null;
             InventoryData sourceData = null;
@@ -454,6 +445,8 @@ namespace Assets.Scripts.InventorySystem
         /// </summary>
         public void DropItemsFromInventory()
         {
+            if (!_isActive) return;
+
             var progress = Progress;
             if (progress?.mainInventoryData == null)
             {
@@ -617,6 +610,7 @@ namespace Assets.Scripts.InventorySystem
         // === MOVE ===
         public void MoveAllToChest()
         {
+            if (!_isActive) return;
             var chestUI = ChestUI.Instance;
             if (chestUI == null || !ChestUIManager.Instance.IsOpened)
             {
@@ -715,6 +709,8 @@ namespace Assets.Scripts.InventorySystem
         // === Ремонт предмета ===
         public void TryRepairItem(int slotIndex, SlotOwner owner)
         {
+            if (!_isActive) return;
+
             InventorySlot slot = GetSlotByIndex(slotIndex);
             if (slot == null || slot.IsEmpty || slot.currentDurability < 0) return;
             if (slot.currentDurability >= slot.item.maxDurability)
@@ -725,6 +721,11 @@ namespace Assets.Scripts.InventorySystem
 
             // 1. Находим рецепт
             var recipeDb = GameAssets.Instance?.RecipeDatabase;
+            if (recipeDb == null)
+            {
+                Debug.LogError("[InventoryManager] RecipeDatabase недоступна!");
+                return;
+            }
             Recipe recipe = recipeDb.GetRecipeForItem(slot.item);
 
             if (recipe == null)
@@ -773,23 +774,16 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
+        /// <summary>
+        /// Снимает подписки и убирает UI. Ссылки берём из кэша Awake —
+        /// во время OnDestroy соседние компоненты могут быть уже уничтожены.
+        /// </summary>
         private void OnDestroy()
         {
-
-            if (Equipment != null)
-            {
-                Equipment.OnEquipped -= RefreshAllUIs;
-                Equipment.OnUnequipped -= RefreshAllUIs;
-            }
-
-            if (BuildMode != null)
-            {
-                BuildMode.OnBuildActive -= RefreshAllUIs;
-                BuildMode.OnBuildExit -= RefreshAllUIs;
-                BuildMode.OnStructurePlaced -= HandleStructurePlaced;
-            }
-
-            _view = null;
+            UnsubscribeEvents();
+            DestroyView();
+            _isActive = false;
+            _isBound = false;
         }
 
         // Обновление UI при смене экипировки/строительства.

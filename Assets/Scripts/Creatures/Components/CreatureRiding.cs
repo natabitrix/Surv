@@ -139,7 +139,7 @@ namespace Assets.Scripts.Creatures.Components
 
             StopAgent();
 
-            var rc = rider.GetComponent<RidingController>();
+            var rc = rider.GetComponent<PlayerRidingController>();
 
             if (rc != null)
                 rc.Mount(this);

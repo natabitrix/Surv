@@ -157,8 +157,6 @@ namespace Assets.Scripts.UI
             _loadingCoroutine = null;
 
             SetCursorVisible(false);
-            // if (_playerController != null) _playerController.LockCameraOnEsc = false;
-
             // Debug.Log("[LoadingScreenManager] Загрузка завершена!");
         }
 

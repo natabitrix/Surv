@@ -54,7 +54,7 @@ namespace Assets.Scripts.Loot
                 Directory.CreateDirectory(_saveDirectory);
 
 
-            Debug.Log("===ЗАГРУЗКА===: LootBagManager Initialize");
+            // Debug.Log("===ЗАГРУЗКА===: LootBagManager Initialize");
         }
 
         private void OnDestroy()

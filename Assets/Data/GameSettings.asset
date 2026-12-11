@@ -22,3 +22,11 @@ MonoBehaviour:
   arrowLifetime: 300
   arrowPickupDelay: 1
   arrowPoolPrewarm: 20
+  spawnRegions:
+  - regionId: beach
+    displayName: "\u041F\u043E\u0431\u0435\u0440\u0435\u0436\u044C\u0435"
+    spawnPoints:
+    - {x: 160, y: 9.5, z: -5}
+    - {x: 143.25, y: 10.25, z: 9.25}
+    - {x: 128, y: 9.5, z: 1.5}
+  defaultSpawnPoint: {x: 140, y: 15, z: 0}

@@ -451,7 +451,7 @@ namespace Assets.Scripts.Corpses
             var player = GameObject.FindGameObjectWithTag("Player");
             if (player == null) return;
 
-            var handler = player.GetComponent<ItemHandler>();
+            var handler = player.GetComponent<PlayerItemHandler>();
             if (handler != null)
             {
                 handler.PickupItem(item, amount);

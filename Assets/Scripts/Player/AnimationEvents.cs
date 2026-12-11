@@ -1,8 +1,16 @@
+// Assets/Scripts/Player/AnimationEvents.cs
 using Assets.Scripts.Player.Data;
 using UnityEngine;
 
 namespace Assets.Scripts.Player
 {
+    /// <summary>
+    /// Проксирует Animation Events из Animator в системы игрока.
+    /// Висит на дочернем объекте модели (рядом с Animator).
+    /// Для болванчиков все методы — no-op через null-check'и:
+    /// NetworkAnimator проигрывает анимации на всех клиентах,
+    /// но _settings/_controller/_playerInteraction будут null.
+    /// </summary>
     public class AnimationEvents : MonoBehaviour
     {
         private PlayerMovementSettings _settings;
@@ -12,22 +20,9 @@ namespace Assets.Scripts.Player
 
         private void Start()
         {
-            // ИЗМЕНЕНО (Шаг 3.7e): берём СВОЙ PlayerController, а не LocalPlayer.
-            // Иначе Animation Events болванчика проксируют в PlayerInteraction LocalPlayer
-            // и вызывают двойное срабатывание (открытие + закрытие).
+            // Берём СВОЙ PlayerController, а не LocalPlayer.
             var pc = GetComponentInParent<PlayerController>();
-            if (pc == null)
-            {
-                // Debug.LogError("[AnimationEvents] PlayerController не найден на этом объекте!", this);
-                return;
-            }
-
-            // Болванчик не должен реагировать на анимации
-            if (pc != PlayerController.LocalPlayer)
-            {
-                enabled = false;
-                return;
-            }
+            if (pc == null) return;
 
             _controller = pc.CharacterController;
             _settings = pc.settings;
@@ -37,41 +32,51 @@ namespace Assets.Scripts.Player
 
             if (pc.TryGetComponent<PlayerRangedCombat>(out var ranged))
                 _playerRangedCombat = ranged;
+
+            // Болванчик: ссылки могут быть null (компоненты деактивированы оркестратором).
+            // Не отключаем enabled — NetworkAnimator всё равно вызовет события.
+            // Вместо этого каждый метод проверяет свои зависимости.
         }
 
-        // Сделай их public, чтобы они точно были видны в Animation Events
+        // ==========================================
+        // === AUDIO EVENTS ===
+        // ==========================================
+
+        /// <summary>
+        /// Звук шага. Вызывается из анимации ходьбы/бега.
+        /// </summary>
         public void OnFootstep(AnimationEvent animationEvent)
         {
-            if (animationEvent.animatorClipInfo.weight > 0.5f && _settings.FootstepAudioClips.Length > 0)
-            {
-                var index = Random.Range(0, _settings.FootstepAudioClips.Length);
-                AudioClip clip = _settings.FootstepAudioClips[index];
+            if (_settings == null || _controller == null) return;
+            if (_settings.FootstepAudioClips == null || _settings.FootstepAudioClips.Length == 0) return;
+            if (animationEvent.animatorClipInfo.weight <= 0.5f) return;
 
-                float globalVolume = 1f;
-                if (AudioManager.Instance != null)
-                {
-                    globalVolume = AudioManager.Instance.masterVolume;
-                }
+            var index = Random.Range(0, _settings.FootstepAudioClips.Length);
+            AudioClip clip = _settings.FootstepAudioClips[index];
 
-                float finalVolume = globalVolume * _settings.FootstepAudioVolume;
+            float globalVolume = AudioManager.Instance != null
+                ? AudioManager.Instance.masterVolume
+                : 1f;
 
-                PlaySoundAtPosition(clip, transform.TransformPoint(_controller.center), finalVolume);
-            }
+            float finalVolume = globalVolume * _settings.FootstepAudioVolume;
+            PlaySoundAtPosition(clip, transform.TransformPoint(_controller.center), finalVolume);
         }
 
+        /// <summary>
+        /// Звук приземления. Вызывается из анимации прыжка/падения.
+        /// </summary>
         public void OnLand(AnimationEvent animationEvent)
         {
-            if (animationEvent.animatorClipInfo.weight > 0.4 && _settings.LandingAudioClip != null)
-            {
-                float globalVolume = 1f;
-                if (AudioManager.Instance != null)
-                {
-                    globalVolume = AudioManager.Instance.masterVolume;
-                }
+            if (_settings == null || _controller == null) return;
+            if (_settings.LandingAudioClip == null) return;
+            if (animationEvent.animatorClipInfo.weight <= 0.4f) return;
 
-                float finalVolume = globalVolume * _settings.FootstepAudioVolume;
-                PlaySoundAtPosition(_settings.LandingAudioClip, transform.TransformPoint(_controller.center), finalVolume);
-            }
+            float globalVolume = AudioManager.Instance != null
+                ? AudioManager.Instance.masterVolume
+                : 1f;
+
+            float finalVolume = globalVolume * _settings.FootstepAudioVolume;
+            PlaySoundAtPosition(_settings.LandingAudioClip, transform.TransformPoint(_controller.center), finalVolume);
         }
 
         private void PlaySoundAtPosition(AudioClip clip, Vector3 position, float volume)
@@ -94,92 +99,93 @@ namespace Assets.Scripts.Player
         // === INTERACTION EVENTS ===
         // ==========================================
 
-        // === OnInteractFinished ===
-        // Вызывается из анимации PlayerPickupTable и подобных.
-        // Проксирует в PlayerInteraction.OnInteractFinishedAnimationEvent(),
-        // который внутри вызывает OnInteractFinished(IInteractable = null).
-
+        /// <summary>
+        /// Завершение взаимодействия (подбор, открытие двери).
+        /// Проксирует в PlayerInteraction.OnInteractFinishedAnimationEvent().
+        /// </summary>
         public void OnInteractFinished()
         {
-            // Debug.Log("[AnimationEvents] OnInteractFinished()");
             if (_playerInteraction != null)
                 _playerInteraction.OnInteractFinishedAnimationEvent();
         }
 
+        /// <summary>Overload для Animation Event с int-параметром.</summary>
         public void OnInteractFinished(int value)
         {
-            // Debug.Log($"[AnimationEvents] OnInteractFinished({value})");
             if (_playerInteraction != null)
                 _playerInteraction.OnInteractFinishedAnimationEvent();
         }
 
+        /// <summary>Alias для совместимости с разными именами в анимациях.</summary>
         public void OnInteractFinishedAnimationEvent()
         {
             if (_playerInteraction != null)
                 _playerInteraction.OnInteractFinishedAnimationEvent();
         }
 
+        // ==========================================
+        // === OPEN INVENTORY EVENTS ===
+        // ==========================================
 
-        // === OnOpenInventoryFinished ===
-        // Вызывается из анимации OpenInventory (открытие сундука/трупа по F).
-        // Проксирует в PlayerInteraction.OnOpenInventoryFinisheddAnimationEvent(),
-        // который внутри вызывает OnOpenInventoryFinished(IInteractable = null).
-        //
-        // ВНИМАНИЕ: в PlayerInteraction метод называется с опечаткой — две 'd' в конце.
-        // Это исторически, менять название опасно (могут быть ссылки в анимациях).
-
+        /// <summary>
+        /// Завершение анимации открытия инвентаря (сундук/труп по F).
+        /// Проксирует в PlayerInteraction.OnOpenInventoryFinisheddAnimationEvent().
+        /// Внимание: метод в PlayerInteraction исторически имеет опечатку (две 'd').
+        /// </summary>
         public void OnOpenInventoryFinished()
         {
-            // Debug.Log("[AnimationEvents] OnOpenInventoryFinished()");
             if (_playerInteraction != null)
                 _playerInteraction.OnOpenInventoryFinisheddAnimationEvent();
         }
 
+        /// <summary>Overload для Animation Event с int-параметром.</summary>
         public void OnOpenInventoryFinished(int value)
         {
-            // Debug.Log($"[AnimationEvents] OnOpenInventoryFinished({value})");
             if (_playerInteraction != null)
                 _playerInteraction.OnOpenInventoryFinisheddAnimationEvent();
         }
 
+        /// <summary>Alias с опечаткой для совместимости со старыми анимациями.</summary>
         public void OnOpenInventoryFinishedd()
         {
             if (_playerInteraction != null)
                 _playerInteraction.OnOpenInventoryFinisheddAnimationEvent();
         }
 
+        /// <summary>Полный alias с опечаткой.</summary>
         public void OnOpenInventoryFinisheddAnimationEvent()
         {
             if (_playerInteraction != null)
                 _playerInteraction.OnOpenInventoryFinisheddAnimationEvent();
         }
 
+        // ==========================================
+        // === COMBAT EVENTS ===
+        // ==========================================
 
-        // === OnAttackInteractFinished ===
-        // Вызывается из анимации атаки (AttackFist, AttackAxe и т.д.).
-        // Проксирует в PlayerInteraction.OnAttackInteractFinished() — там своя логика.
-
+        /// <summary>
+        /// Завершение анимации атаки. Проксирует в PlayerInteraction.OnAttackInteractFinished().
+        /// </summary>
         public void OnAttackInteractFinished()
         {
-            // Debug.Log("[AnimationEvents] OnAttackInteractFinished()");
             if (_playerInteraction != null)
                 _playerInteraction.OnAttackInteractFinished();
         }
 
+        /// <summary>Overload для Animation Event с int-параметром.</summary>
         public void OnAttackInteractFinished(int value)
         {
             if (_playerInteraction != null)
                 _playerInteraction.OnAttackInteractFinished();
         }
 
-
-
+        /// <summary>
+        /// Релиз стрелы из лука. Проксирует в PlayerRangedCombat.SpawnArrow().
+        /// </summary>
         public void OnArrowReleased()
         {
             if (_playerRangedCombat != null)
                 _playerRangedCombat.SpawnArrow();
         }
-
-
     }
 }

@@ -275,7 +275,7 @@ namespace Assets.Scripts.Structures
         /// <summary>Выполнить действие из радиального меню.</summary>
         public void ExecuteRadialAction(string actionId)
         {
-            playerController.TryGetComponent(out ItemHandler itemHandler);
+            playerController.TryGetComponent(out PlayerItemHandler itemHandler);
 
             switch (actionId)
             {

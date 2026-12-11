@@ -1,118 +1,72 @@
 ﻿### Иерархия сцены: MainMenu
 ```text
-├── 📦GameAssets
-│   │  ✓ GameAssets
-│   │  ✓ LoadingScreenManager
-│   │  ✓ AudioManager
-│   │  ✓ LanguageManager
-│   └── LoadingScreenCanvas [выкл]
-│       │  ✓ Canvas
-│       │  ✓ CanvasScaler
-│       │  ✓ GraphicRaycaster
-│       │  ✓ CanvasRenderer
-│       ├── LoadingScreenBackground [выкл]
-│       │   │  ✓ CanvasRenderer
-│       │   │  ✓ Image
-│       │   └── LoadingScreenContent [выкл]
-│       │       │  ✓ CanvasRenderer
-│       │       │  ✓ ContentSizeFitter
-│       │       │  ✓ LayoutElement
-│       │       │  ✓ VerticalLayoutGroup
-│       │       └── Status Text (TMP) [выкл]
-│       │              ✓ CanvasRenderer
-│       │              ✓ TextMeshProUGUI
-│       └── LoadingScreenProggressBar [выкл]
-│              ✓ CanvasRenderer
-│              ✓ Image
-│              ✓ LayoutElement
-├── MainMenuManager
-│      ✓ MainMenuManager
-│      ✓ SettingsPanelController
-├── MainMenuCanvas [выкл]
-│   │  ✓ Canvas
-│   │  ✓ CanvasScaler
-│   │  ✓ GraphicRaycaster
-│   │  ✓ CanvasRenderer
-│   └── FullOverlay [выкл]
-│       │  ✓ CanvasRenderer
-│       │  ✓ Image
-│       ├── MainMenuPanel [выкл]
-│       │   │  ✓ CanvasRenderer
-│       │   │  ✓ ContentSizeFitter
-│       │   │  ✓ LayoutElement
-│       │   │  ✓ VerticalLayoutGroup
-│       │   ├── PanelBg [выкл]
-│       │   │   │  ✓ CanvasRenderer
-│       │   │   │  ✓ Image
-│       │   │   │  ✓ Shadow
-│       │   │   │  ✓ LayoutElement
-│       │   │   │  ✓ LayoutElement
-│       │   │   └── PanelBgMask [выкл]
-│       │   │          ✓ CanvasRenderer
-│       │   │          ✓ Image
-│       │   │          ✓ RectMask2D
-│       │   └── Buttons [выкл]
-│       │       │  ✓ VerticalLayoutGroup
-│       │       ├── Title [выкл]
-│       │       ├── StartHostButton [выкл]
-│       │       │      ✓ CanvasRenderer
-│       │       │      ✓ Button
-│       │       ├── StartClientButton [выкл]
-│       │       │      ✓ CanvasRenderer
-│       │       │      ✓ Button
-│       │       ├── StartSingleButton [выкл]
-│       │       │      ✓ CanvasRenderer
-│       │       │      ✓ Button
-│       │       ├── SettingsButton [выкл]
-│       │       │      ✓ CanvasRenderer
-│       │       │      ✓ Button
-│       │       └── ExitGameButton [выкл]
-│       │              ✓ CanvasRenderer
-│       │              ✓ Button
-│       └── SettingsPanel [выкл]
-│           │  ✓ CanvasRenderer
-│           │  ✓ VerticalLayoutGroup
-│           ├── PanelBg [выкл]
-│           │   │  ✓ CanvasRenderer
-│           │   │  ✓ Image
-│           │   │  ✓ Shadow
-│           │   │  ✓ LayoutElement
-│           │   │  ✓ LayoutElement
-│           │   └── PanelBgMask [выкл]
-│           │          ✓ CanvasRenderer
-│           │          ✓ Image
-│           │          ✓ RectMask2D
-│           ├── Title [выкл]
-│           │   └── Title Text (TMP) [выкл]
-│           │          ✓ CanvasRenderer
-│           │          ✓ TextMeshProUGUI
-│           ├── Settings [выкл]
-│           │   │  ✓ GridLayoutGroup
-│           │   │  ✓ SettingsPanelController
-│           │   ├── Language [выкл]
-│           │   └── Volume [выкл]
-│           └── ApplyButtons [выкл]
-│               │  ✓ HorizontalLayoutGroup
-│               ├── ApplyButton [выкл]
-│               │      ✓ CanvasRenderer
-│               │      ✓ Button
-│               └── CanselButton [выкл]
-│                      ✓ CanvasRenderer
-│                      ✓ Button
-├── Main Camera
-│      ✓ Camera
-│      ✓ AudioListener
-│      ✓ UniversalAdditionalCameraData
-├── Directional Light
-│      ✓ Light
-│      ✓ UniversalAdditionalLightData
-├── EventSystem
-│      ✓ EventSystem
-│      ✓ InputSystemUIInputModule
-└── NetworkStarter
-       ✓ NetworkManager
-       ✓ UnityTransport
-       ✓ MainMenuNetwork
+└── PlayerController
+    │  ✓ PlayerController
+    │  ✓ PlayerProgress
+    │  ✓ PlayerSurvivalSystem
+    │  ✓ PlayerInteraction
+    │  ✓ NetworkObject
+    │  ✓ PlayerNetworkIdentity
+    │  ✓ NetworkTransform
+    │  ✓ PlayerInputHandler
+    │  ✓ CameraManager
+    │  ✓ PlayerEquipment
+    │  ✓ PlayerRangedCombat
+    │  ✓ PlayerBuildMode
+    │  ✓ ItemHandler
+    │  ✓ ItemUsageSystem
+    │  ✓ ItemUsageRouter
+    │  ✓ PlayerAimingSystem
+    │  ✓ PlayerDamageFeedback
+    │  ✓ CinemachineImpulseSource
+    │  ✓ RidingController
+    │  ✓ CharacterController
+    │  ✓ CapsuleCollider
+    │  ✓ PlayerInput
+    │  ✓ BasicRigidBodyPush
+    │  ✓ NetworkAnimator
+    ├── ThirdPersonPlayerFollowCamera
+    │      ✓ CinemachineCamera
+    │      ✓ CinemachineFollow
+    │      ✓ CinemachineRotateWithFollowTarget
+    │      ✓ CinemachineDeoccluder
+    │      ✓ CinemachineImpulseListener
+    ├── FirstPersonCamera
+    │      ✓ CinemachineCamera
+    │      ✓ CinemachineFollow
+    │      ✓ CinemachineRotateWithFollowTarget
+    │      ✓ CinemachineDeoccluder
+    │      ✓ CinemachineImpulseListener
+    ├── SelfieCamera
+    │      ✓ CinemachineCamera
+    │      ✓ CinemachineImpulseListener
+    │      ✓ SelfieCameraOrbit
+    ├── PlayerCameraRoot
+    ├── PlayerCharacter
+    │   │  ✓ Animator
+    │   │  ✓ AnimationEvents
+    │   ├── Mesh
+    │   │      ✓ SkinnedMeshRenderer
+    │   └── metarig.004
+    │       └── spine
+    ├── Directional Light
+    │      ✓ Light
+    │      ✓ UniversalAdditionalLightData
+    ├── InteractionCanvas
+    │   │  ✓ Canvas
+    │   │  ✓ CanvasScaler
+    │   │  ✓ GraphicRaycaster
+    │   └── InteractionUI [выкл]
+    │       └── Text (TMP) [выкл]
+    │              ✓ CanvasRenderer
+    │              ✓ TextMeshProUGUI
+    └── DamageVignetteCanvas
+        │  ✓ Canvas
+        │  ✓ CanvasScaler
+        │  ✓ GraphicRaycaster
+        └── DamageVignette
+               ✓ CanvasRenderer
+               ✓ Image
 ```
 ✓ — активные компоненты, ✗ — неактивные, [выкл] — неактивный объект  
-*На схеме отображена ограниченная вложенность до 4 уровня.*
+*На схеме отображена ограниченная вложенность до 3 уровня.*

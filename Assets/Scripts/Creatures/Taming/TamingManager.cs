@@ -47,7 +47,7 @@ namespace Assets.Scripts.Creatures.Taming
             if (!Directory.Exists(_saveDirectory))
                 Directory.CreateDirectory(_saveDirectory);
 
-            Debug.Log("===ЗАГРУЗКА===: TamingManager Initialize");
+            // Debug.Log("===ЗАГРУЗКА===: TamingManager Initialize");
         }
 
         private void OnDestroy()

@@ -1,46 +1,104 @@
 // Assets/Scripts/Player/PlayerRangedCombat.cs
 using Assets.Scripts.Combat;
-using Assets.Scripts.Core;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
-using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
 using UnityEngine;
 
 namespace Assets.Scripts.Player
 {
     /// <summary>
-    /// Отвечает за стрельбу из дальнего оружия (лук, арбалет).
+    /// Стрельба из дальнего оружия (лук, арбалет).
     /// Вызывается из Animation Event "OnArrowReleased" на клипе выстрела.
+    /// Компонент пассивен: в Awake только кэш ссылок своего объекта,
+    /// разрешение стрельбы выдаёт оркестратор PlayerInitializer через Bind()/Activate().
     /// </summary>
     public class PlayerRangedCombat : MonoBehaviour
     {
-        // [Header("References")]
-        // [SerializeField] private PlayerEquipment _equipment;
         private PlayerEquipment _equipment;
         private PlayerProgress _progress;
-        private Transform _arrowSpawnPoint;
+        private PlayerController _playerController;
         private CameraManager _cameraManager;
+        private Transform _arrowSpawnPoint;
 
-        [Tooltip("Дистанция, на которую мысленно 'проецируется' точка прицеливания вдоль взгляда камеры. " +
-                 "Нужна только для вычисления направления — сама стрела летит с реальной скоростью и гравитацией.")]
+        [Tooltip("Дистанция проецирования точки прицеливания вдоль взгляда камеры. " +
+                 "Нужна только для направления — стрела летит с реальной скоростью и гравитацией.")]
         [SerializeField] private float _aimDistance = 100f;
 
+        private bool _isBound;
+        private bool _isActive;
+
+        /// <summary>True после Bind() — ссылки на системы своего игрока назначены.</summary>
+        public bool IsBound => _isBound;
+
+        /// <summary>True после Activate() — стрельба разрешена этому игроку.</summary>
+        public bool IsActive => _isActive;
+
+        /// <summary>
+        /// Только кэш компонентов СВОЕГО объекта игрока.
+        /// Никаких обращений к LocalPlayer или синглтонам.
+        /// </summary>
         private void Awake()
         {
-            _equipment = GetComponent<PlayerEquipment>();
+            _equipment       = GetComponent<PlayerEquipment>();
+            _progress        = GetComponent<PlayerProgress>();
+            _playerController = GetComponent<PlayerController>();
+            _cameraManager   = GetComponent<CameraManager>();
+
             if (_equipment == null)
-                Debug.LogError($"PlayerEquipment is missing on {gameObject.name}!", this);
-
-            _progress = GetComponent<PlayerProgress>();
+                Debug.LogError($"[PlayerRangedCombat] PlayerEquipment is missing on {gameObject.name}!", this);
             if (_progress == null)
-                Debug.LogError($"PlayerProgress is missing on {gameObject.name}!", this);
-
-            _cameraManager = GetComponent<CameraManager>(); // или FindObjectOfType, если на другом объекте
+                Debug.LogError($"[PlayerRangedCombat] PlayerProgress is missing on {gameObject.name}!", this);
+            if (_playerController == null)
+                Debug.LogError($"[PlayerRangedCombat] PlayerController is missing on {gameObject.name}!", this);
             if (_cameraManager == null)
-                Debug.LogError("CameraManager is missing!", this);
+                Debug.LogError($"[PlayerRangedCombat] CameraManager is missing on {gameObject.name}!", this);
         }
 
+        /// <summary>
+        /// Шаг 3 оркестратора: привязка систем своего игрока. Только сохранение ссылок.
+        /// Для чужих болванчиков НЕ вызывается.
+        /// </summary>
+        public void Bind(PlayerEquipment equipment, PlayerProgress progress,
+                         PlayerController controller, CameraManager camera)
+        {
+            _equipment       = equipment != null ? equipment : _equipment;
+            _progress        = progress  != null ? progress  : _progress;
+            _playerController = controller != null ? controller : _playerController;
+            _cameraManager   = camera    != null ? camera    : _cameraManager;
+            _isBound = true;
+        }
+
+        /// <summary>
+        /// Шаг 5 оркестратора: разрешает стрельбу локальному игроку.
+        /// Идемпотентно.
+        /// </summary>
+        public void Activate()
+        {
+            if (_isActive) return;
+
+            if (!_isBound || _progress == null)
+            {
+                Debug.LogError("[PlayerRangedCombat] Activate вызван до Bind()!", this);
+                return;
+            }
+
+            _isActive = true;
+        }
+
+        /// <summary>
+        /// Запрещает стрельбу. Вызывается для болванчика, при смерти и при деспавне.
+        /// </summary>
+        public void Deactivate()
+        {
+            _isActive = false;
+            _arrowSpawnPoint = null;
+        }
+
+        /// <summary>
+        /// Назначает точку спавна стрелы (ArrowSpawnPoint на модели лука).
+        /// Вызывается из PlayerEquipment.Equip() при экипировке ranged-оружия.
+        /// </summary>
         public void SetArrowSpawnPoint(Transform point)
         {
             _arrowSpawnPoint = point;
@@ -48,9 +106,13 @@ namespace Assets.Scripts.Player
 
         /// <summary>
         /// Вызывается из Animation Event "OnArrowReleased".
+        /// Работает только у активного локального игрока после загрузки данных.
         /// </summary>
         public void SpawnArrow()
         {
+            // Болванчик не активирован оркестратором — сюда не попадёт.
+            if (!_isActive) return;
+
             // 1. Проверяем экипировку
             if (_equipment == null || !_equipment.IsEquipped) return;
 
@@ -70,10 +132,13 @@ namespace Assets.Scripts.Player
                 return;
             }
 
+            // Сохраняем прогресс после расхода стрелы
+            _progress.Save("PlayerRangedCombat.SpawnArrow");
+
             // 3. Точка спавна
             Vector3 spawnPos = ResolveSpawnPosition();
 
-            // 4. Направление: из точки спавна к точке прицеливания (камера + forward * distance)
+            // 4. Направление: из точки спавна к точке прицеливания
             Vector3 direction = ResolveShotDirection(spawnPos);
 
             // 5. Из пула
@@ -87,14 +152,11 @@ namespace Assets.Scripts.Player
 
             // 6. Урон = лук + стрела
             float totalDamage = bow.damage + bow.projectileItem.damage;
-
-            // 6.1. Torpor = torpor лука + torpor стрелы (транквилизаторная стрела)
             float totalTorpor = bow.torporDamage + bow.projectileItem.torporDamage;
 
             arrow.SetOwnerColliders(GetComponentsInChildren<Collider>());
 
-            // 7. Запуск
-            uint ownerId = 0; // Для мультиплеера будет из NetworkIdentity
+            // 8. Запуск
             arrow.Launch(
                 arrowItem: bow.projectileItem,
                 damage: totalDamage,
@@ -102,17 +164,21 @@ namespace Assets.Scripts.Player
                 direction: direction,
                 speed: bow.projectileSpeed,
                 gravityScale: bow.projectileGravityScale,
-                ownerId: ownerId,
-                shooter: GetComponent<PlayerController>()
+                ownerPlayerId: _progress?.PlayerId,
+                shooter: _playerController
             );
         }
 
+        /// <summary>
+        /// Определяет позицию спавна стрелы: точка на модели лука,
+        /// либо позиция камеры + смещение, либо fallback вперёд от игрока.
+        /// </summary>
         private Vector3 ResolveSpawnPosition()
         {
             if (_arrowSpawnPoint != null)
                 return _arrowSpawnPoint.position;
 
-            if (_cameraManager != null)
+            if (_cameraManager != null && _cameraManager.IsActive)
                 return _cameraManager.AimPosition + _cameraManager.AimForward * 0.5f;
 
             return transform.position + transform.forward;
@@ -120,40 +186,38 @@ namespace Assets.Scripts.Player
 
         /// <summary>
         /// Считает направление так, чтобы стрела летела из spawnPos в точку под прицелом.
-        /// Это устраняет эффект «параллакса», когда точка спавна смещена от центра экрана.
+        /// Компенсирует параллакс от смещения ArrowSpawnPoint относительно центра экрана.
         /// </summary>
         private Vector3 ResolveShotDirection(Vector3 spawnPos)
         {
-            if (_cameraManager != null)
+            if (_cameraManager != null && _cameraManager.IsActive)
             {
-                // Точка, куда смотрит камера (центр экрана)
-                Vector3 aimPoint = _cameraManager.AimPosition
-                                   + _cameraManager.AimForward * _aimDistance;
-
-                // Направление от точки спавна к цели — компенсирует смещение ArrowSpawnPoint
+                Vector3 aimPoint = _cameraManager.AimPosition + _cameraManager.AimForward * _aimDistance;
                 Vector3 dir = (aimPoint - spawnPos).normalized;
 
-                if (dir.sqrMagnitude > 0.0001f)
-                    return dir;
+                if (dir.sqrMagnitude > 0.0001f) return dir;
             }
 
-            // Fallback — вперёд от точки спавна
             if (_arrowSpawnPoint != null)
                 return _arrowSpawnPoint.forward;
 
             return transform.forward;
         }
 
+        /// <summary>
+        /// Ищет и расходует одну стрелу: сначала в хотбаре, потом в основном инвентаре.
+        /// </summary>
         private bool TryConsumeArrow(Item arrowItem)
         {
             if (_progress == null) return false;
-
             if (TryConsumeFrom(_progress.hotbarInventoryData, arrowItem)) return true;
             if (TryConsumeFrom(_progress.mainInventoryData, arrowItem)) return true;
-
             return false;
         }
 
+        /// <summary>
+        /// Расходует одну единицу предмета из указанного контейнера.
+        /// </summary>
         private bool TryConsumeFrom(InventoryData data, Item arrowItem)
         {
             if (data?.slots == null) return false;
@@ -169,6 +233,16 @@ namespace Assets.Scripts.Player
                 }
             }
             return false;
+        }
+
+        /// <summary>
+        /// Сброс состояния при уничтожении объекта игрока.
+        /// </summary>
+        private void OnDestroy()
+        {
+            _isActive = false;
+            _isBound = false;
+            _arrowSpawnPoint = null;
         }
     }
 }

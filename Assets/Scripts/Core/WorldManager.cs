@@ -8,6 +8,8 @@ using Newtonsoft.Json;
 using Assets.Scripts.Player;
 using System.Collections;
 using Assets.Scripts.Items;
+using Unity.Netcode;
+using Assets.Scripts.Structures;
 
 namespace Assets.Scripts.Core
 {
@@ -32,9 +34,6 @@ namespace Assets.Scripts.Core
 
         [Header("Системные ссылки")]
         public ItemDatabase itemDatabase; // Назначьте в инспекторе
-        // PlayerController НЕ назначается в инспекторе!
-        // Он получается через событие OnPlayerLoaded.
-        private PlayerController _playerController;
 
         // ===== ВНУТРЕННИЕ ДАННЫЕ =====
         private Dictionary<Vector2Int, List<SerializableStructure>> _chunks = new();
@@ -42,7 +41,15 @@ namespace Assets.Scripts.Core
         private HashSet<Vector2Int> _dirtyChunks = new();
         private float _lastSaveTime = 0f;
         private bool _isQuitting = false;
+        private bool _canSave;
+        private bool _isInitialized;
+        private bool _isLoading;
 
+        /// <summary>True после Initialize() — менеджер готов принимать регистрации.</summary>
+        public bool IsInitialized => _isInitialized;
+
+        /// <summary>True, пока идёт загрузка чанков (регистрация новых структур заблокирована).</summary>
+        public bool IsLoading => _isLoading;
 
         public void Initialize(int chunkSize, int loadRadiusInChunks, float saveInterval)
         {
@@ -63,7 +70,14 @@ namespace Assets.Scripts.Core
             this.loadRadiusInChunks = loadRadiusInChunks;
             this.saveInterval = saveInterval;
 
-            Debug.Log("===ЗАГРУЗКА===: WorldManager Initialize");
+            // Debug.Log("===ЗАГРУЗКА===: WorldManager Initialize");
+
+            // В сингле и на хосте — пишем. На чистом клиенте — нет.
+            bool isMultiplayer = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+            _canSave = !isMultiplayer || NetworkManager.Singleton.IsHost;
+
+            _isInitialized = true;
+            _lastSaveTime = Time.time;
         }
 
         private void OnDestroy()
@@ -71,28 +85,64 @@ namespace Assets.Scripts.Core
             if (Instance == this) Instance = null;
         }
 
-
+        /// <summary>
+        /// Автосохранение изменённых чанков. Работает только после Initialize()
+        /// и не во время загрузки мира.
+        /// </summary>
         void Update()
         {
-            // Автосохранение грязных чанков
-            if (!_isQuitting && Time.time - _lastSaveTime > saveInterval && _dirtyChunks.Count > 0)
+            if (!_isInitialized || _isQuitting || _isLoading || !_canSave) return;
+
+            if (Time.time - _lastSaveTime > saveInterval && _dirtyChunks.Count > 0)
             {
                 SaveDirtyChunks();
                 _lastSaveTime = Time.time;
             }
         }
 
+        /// <summary>
+        /// Финальное сохранение всех чанков перед выходом из приложения.
+        /// </summary>
         void OnApplicationQuit()
         {
-            SaveAllChunks(); // Сохраняем ВСЁ перед выходом
+            if (!_isInitialized) return;
+            _isQuitting = true;
+            SaveAllChunks();
         }
 
         // ===== РЕГИСТРАЦИЯ НОВОЙ ПОСТРОЙКИ =====
-        public void RegisterStructure(GameObject structure, string itemId, string parentId = null, string ownerId = "player_001")
+        /// <summary>
+        /// Регистрирует новую постройку в чанке и помечает чанк для сохранения.
+        /// ownerId должен приходить от игрока, который строит (GUID персонажа).
+        /// </summary>
+        public void RegisterStructure(GameObject structure, string itemId,
+                                      string parentId = null, string ownerId = null)
         {
+            if (!_isInitialized)
+            {
+                Debug.LogError("[WorldManager] RegisterStructure до Initialize()!", this);
+                return;
+            }
+
             if (structure == null || string.IsNullOrEmpty(itemId))
             {
                 Debug.LogError("[WorldManager] Invalid structure registration data");
+                return;
+            }
+
+            if (string.IsNullOrEmpty(ownerId))
+            {
+                ownerId = PlayerController.LocalPlayer != null
+                    ? PlayerController.LocalPlayer.PlayerId
+                    : "unknown";
+                Debug.LogWarning($"[WorldManager] ownerId не передан — использован {ownerId}.", this);
+            }
+
+            // Защита от повторной регистрации того же объекта.
+            var existing = structure.GetComponent<StructureIdentity>();
+            if (existing != null && !string.IsNullOrEmpty(existing.instanceId))
+            {
+                Debug.LogWarning("[WorldManager] Структура уже зарегистрирована — пропуск.", structure);
                 return;
             }
 
@@ -125,7 +175,7 @@ namespace Assets.Scripts.Core
             _dirtyChunks.Add(chunkKey);
             _lastSaveTime = Time.time; // Сбрасываем таймер для быстрого сохранения
 
-            // ✅ ДОБАВИТЬ: Мгновенное сохранение при постройке
+            // Мгновенное сохранение при постройке
             SaveDirtyChunks();
         }
 
@@ -139,11 +189,7 @@ namespace Assets.Scripts.Core
 
             // Получаем ID структуры
             var identity = structure.GetComponent<StructureIdentity>();
-            if (identity == null || string.IsNullOrEmpty(identity.instanceId))
-            {
-                Debug.LogError("[WorldManager] UnregisterStructure: No StructureIdentity found");
-                return;
-            }
+            if (identity == null || string.IsNullOrEmpty(identity.instanceId)) return;
 
             string instanceId = identity.instanceId;
             Vector2Int chunkKey = GetChunkKey(structure.transform.position);
@@ -168,6 +214,8 @@ namespace Assets.Scripts.Core
         // ===== ЗАГРУЗКА МИРА =====
         public IEnumerator LoadWorldAsync(Vector3 playerPosition)
         {
+            _isLoading = true;
+
             ClearExistingStructures();
             _chunks.Clear();
             _instanceMap.Clear();
@@ -202,6 +250,8 @@ namespace Assets.Scripts.Core
             }
 
             InstantiateLoadedChunks();
+            _isLoading = false;
+            _lastSaveTime = Time.time;
         }
 
         // ===== ИНСТАНЦИРОВАНИЕ СТРУКТУР =====
@@ -244,11 +294,63 @@ namespace Assets.Scripts.Core
                     _instanceMap[data.instanceId] = instance;
                 }
             }
+
+            RestoreStructureAttachments();
         }
 
+        /// <summary>
+        /// Второй проход загрузки: восстанавливает StructureAttachment по parentId.
+        /// Без этого после перезагрузки стены/потолки теряют опору,
+        /// и логика каскадного разрушения не работает.
+        /// </summary>
+        private void RestoreStructureAttachments()
+        {
+            int restored = 0;
+
+            foreach (var chunk in _chunks.Values)
+            {
+                foreach (var data in chunk)
+                {
+                    if (string.IsNullOrEmpty(data.parentId)) continue;
+                    if (!_instanceMap.TryGetValue(data.instanceId, out var child)) continue;
+                    if (!_instanceMap.TryGetValue(data.parentId, out var parent)) continue;
+                    if (child == null || parent == null) continue;
+
+                    var attachment = child.GetComponent<StructureAttachment>();
+                    if (attachment == null) attachment = child.AddComponent<StructureAttachment>();
+
+                    attachment.attachedTo = parent;
+                    attachment.snapPoint = FindClosestSnapPoint(child.transform.position, parent);
+                    restored++;
+                }
+            }
+
+            if (restored > 0)
+                Debug.Log($"[WorldManager] Восстановлено связей структур: {restored}");
+        }
+
+        /// <summary>
+        /// Подбирает ближайшую точку крепления на базовом объекте к позиции дочерней структуры.
+        /// Точный snapPoint в сейве не хранится, поэтому восстанавливаем по расстоянию.
+        /// </summary>
+        private SnapPoint FindClosestSnapPoint(Vector3 childPosition, GameObject parent)
+        {
+            var points = parent.GetComponentsInChildren<SnapPoint>();
+            SnapPoint best = null;
+            float bestDist = float.MaxValue;
+
+            foreach (var sp in points)
+            {
+                float d = Vector3.Distance(childPosition, sp.transform.position);
+                if (d < bestDist) { bestDist = d; best = sp; }
+            }
+            return best;
+        }
+        
         // ===== СОХРАНЕНИЕ =====
         private void SaveDirtyChunks()
         {
+            if (!_canSave) return;
             int savedCount = 0;
 
             // Создаем копию списка, чтобы избежать ошибок при изменении коллекции
@@ -352,22 +454,37 @@ namespace Assets.Scripts.Core
             );
         }
 
+        /// <summary>
+        /// Удаляет ранее загруженные постройки. Идёт по реестру instanceId,
+        /// а не по тегам: иначе сносились бы превью стройки и сценовые объекты
+        /// с теми же тегами, а постройки без тега оставались бы висеть.
+        /// </summary>
         private void ClearExistingStructures()
         {
-            // Удаляем все объекты со строительными тегами
-            string[] structureTags = { "Foundation", "Wall", "Ceiling", "Door", "DoorFrame", "Gate", "GateFrame" };
-
-            foreach (string tag in structureTags)
+            foreach (var kvp in _instanceMap)
             {
-                var objects = GameObject.FindGameObjectsWithTag(tag);
-                foreach (var obj in objects)
-                {
-                    if (obj != null) Destroy(obj);
-                }
+                if (kvp.Value != null) Destroy(kvp.Value);
             }
-
             _instanceMap.Clear();
-            // Debug.Log("[WorldManager] Существующие постройки очищены перед загрузкой");
+        }
+
+        /// <summary>
+        /// Возвращает instanceId зарегистрированной структуры или null.
+        /// Используется при постройке, чтобы записать связь база→структура в сейв.
+        /// </summary>
+        public string GetStructureId(GameObject structure)
+        {
+            if (structure == null) return null;
+
+            var identity = structure.GetComponent<StructureIdentity>();
+            if (identity != null && !string.IsNullOrEmpty(identity.instanceId))
+                return identity.instanceId;
+
+            // Fallback: объект мог быть создан без компонента (сценовая застройка).
+            foreach (var kvp in _instanceMap)
+                if (kvp.Value == structure) return kvp.Key;
+
+            return null;
         }
 
         // ===== ОТЛАДКА =====
@@ -413,7 +530,7 @@ namespace Assets.Scripts.Core
             Vector3 position,
             Quaternion rotation,
             string parentId = null,
-            string ownerId = "player_001"
+            string ownerId = null
         )
         {
             this.instanceId = instanceId;

@@ -2,18 +2,15 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Assets.Scripts.Environment
+namespace Assets.Scripts.Effects
 {
     public class UnderwaterEffects : MonoBehaviour
     {
         public Volume underwaterVolume;
         public Volume defaultVolume;
 
-        private Volume _currentVolume;
-
         void Start()
         {
-            _currentVolume = defaultVolume;
             if (underwaterVolume) underwaterVolume.weight = 0;
             if (defaultVolume) defaultVolume.weight = 1;
         }

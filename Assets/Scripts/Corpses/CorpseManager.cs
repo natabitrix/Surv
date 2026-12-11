@@ -67,7 +67,7 @@ namespace Assets.Scripts.Corpses
                 Directory.CreateDirectory(_saveDirectory);
 
 
-            Debug.Log("===ЗАГРУЗКА===: CorpseManager Initialize");
+            // Debug.Log("===ЗАГРУЗКА===: CorpseManager Initialize");
         }
 
         private void OnDestroy()

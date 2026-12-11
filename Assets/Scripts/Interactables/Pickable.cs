@@ -25,7 +25,7 @@ namespace Assets.Scripts.Interactables
         {
             if (_isPickedUp) return;
 
-            var handler = context.PlayerInteraction?.GetComponent<ItemHandler>();
+            var handler = context.PlayerInteraction?.GetComponent<PlayerItemHandler>();
             if (handler == null)
             {
                 Debug.LogError("[Pickable] No ItemHandler in context!");

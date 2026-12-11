@@ -45,13 +45,13 @@ namespace Assets.Scripts.UI
             }
         }
 
-        private ItemUsageRouter _itemUsageRouterCached;
-        private ItemUsageRouter _itemUsageRouter
+        private PlayerItemUsageRouter _itemUsageRouterCached;
+        private PlayerItemUsageRouter _itemUsageRouter
         {
             get
             {
                 if (_itemUsageRouterCached == null && PlayerController.LocalPlayer != null)
-                    _itemUsageRouterCached = PlayerController.LocalPlayer.GetComponent<ItemUsageRouter>();
+                    _itemUsageRouterCached = PlayerController.LocalPlayer.GetComponent<PlayerItemUsageRouter>();
                 return _itemUsageRouterCached;
             }
         }

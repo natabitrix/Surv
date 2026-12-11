@@ -1,15 +1,10 @@
 // Assets/Scripts/Core/GameAssets.cs
 using Assets.Scripts.Crafting;
 using Assets.Scripts.Creatures;
-using Assets.Scripts.Environment;
-using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
-using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
 using Assets.Scripts.UI.RadialMenuUI;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace Assets.Scripts.Core
 {
@@ -45,9 +40,6 @@ namespace Assets.Scripts.Core
 
         [Header("Radial Menu")]
         [SerializeField] private RadialMenuGlobalConfig _radialMenuGlobalConfig;
-
-        [Header("PlayerRangedCombat Refs")]
-        [SerializeField] private Camera _playerCamera;
 
         // === Публичный доступ ===
         public GameSettings GameSettings => _gameSettings;

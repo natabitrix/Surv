@@ -34,22 +34,25 @@ namespace Assets.Scripts.Combat
         private Item _arrowItem;
         private float _damage;
         private float _torpor;
-        private uint _ownerId;
+        private string _ownerPlayerId;
         private PlayerController _shooter;
         private bool _isFlying;
 
         private Collider[] _ignoredColliders;
         private int _spawnFrame;
 
+        /// <summary>GUID персонажа, выпустившего стрелу. null — если стрела из пула/не запущена.</summary>
+        public string OwnerPlayerId => _ownerPlayerId;
+
         // === Запуск ===
         public void Launch(Item arrowItem, float damage, float torpor, Vector3 direction,
-                           float speed, float gravityScale, uint ownerId = 0,
+                           float speed, float gravityScale, string ownerPlayerId = null,
                            PlayerController shooter = null)
         {
             _arrowItem = arrowItem;
             _damage = damage;
             _torpor = torpor;
-            _ownerId = ownerId;
+            _ownerPlayerId = ownerPlayerId;
             _shooter = shooter;
             _spawnFrame = Time.frameCount;
 
@@ -99,6 +102,7 @@ namespace Assets.Scripts.Combat
 
             _isFlying = false;
             _ignoredColliders = null;
+            _ownerPlayerId = null;
             _shooter = null;
 
             if (_debugHits)
@@ -111,6 +115,7 @@ namespace Assets.Scripts.Combat
 
             _isFlying = false;
             _ignoredColliders = null;
+            _ownerPlayerId = null;
             _shooter = null;
 
             CancelInvoke();
@@ -212,7 +217,7 @@ namespace Assets.Scripts.Combat
             if (creature != null && creature.IsAlive())
             {
                 creature.TakeDamage(_damage, _torpor, null, other, point, CombatMember.Player, _shooter);
-                
+
                 if (_debugHits)
                     Debug.Log($"[Arrow.OnHit] Урон {_damage}, Torpor {_torpor} → {creature.name}, " +
                               $"shooter={(_shooter != null ? _shooter.PlayerId : "NULL")}");

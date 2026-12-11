@@ -3,6 +3,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using Assets.Scripts.Core;
 using Assets.Scripts.Corpses;
 using Assets.Scripts.Creatures;
 using Assets.Scripts.Interactables;
@@ -68,12 +69,12 @@ namespace Assets.Scripts.Player
         public float MaxTorpor => _progress?.GetMaxValue(StatType.Torpor) ?? 100f;
 
         public bool IsAlive() => !_isDead && _health > 0;
-
-        private bool _isDead = false;
         public bool DieManually = false;
 
-        // === НОВОЕ: флаг инициализации ===
-        private bool _isInitialized = false;
+        private bool _isDead = false;
+        private bool _isConfigured = false;   // статы заполнены из сейва/дефолтов
+        private bool _isReady = false;        // разрешена обработка смерти в Update
+        private Coroutine _consumptionRoutine;
 
         // === СОБЫТИЯ ===
         public event Action OnSurvivalStatsChanged;
@@ -88,68 +89,99 @@ namespace Assets.Scripts.Player
             {
                 Debug.LogError("[PlayerSurvivalSystem] PlayerProgress not found on this player!", this);
             }
-            Debug.Log("===ЗАГРУЗКА===: PlayerSurvivalSystem Awake");
-        }
-
-        private void Start()
-        {
-            // Подписываемся на событие загрузки прогресса.
-            // Инициализация статов произойдёт ТОЛЬКО когда PlayerProgress подтвердит идентичность.
-            if (_progress != null)
-            {
-                _progress.OnPlayerLoaded -= OnProgressLoaded;
-                _progress.OnPlayerLoaded += OnProgressLoaded;
-            }
-        }
-
-        private void OnDestroy()
-        {
-            if (_progress != null)
-                _progress.OnPlayerLoaded -= OnProgressLoaded;
+            // Debug.Log("===ЗАГРУЗКА===: PlayerSurvivalSystem Awake");
         }
 
         /// <summary>
-        /// Вызывается из PlayerProgress после успешной загрузки данных.
-        /// Для болванчиков клиентов НЕ вызывается (они не грузят прогресс).
+        /// Шаг 4 оркестратора: заполняет текущие значения статов из сейва либо дефолтами.
+        /// Не запускает потребление и НЕ разрешает обработку смерти.
         /// </summary>
-        private void OnProgressLoaded()
+        /// <param name="data">Загруженный сейв; null — новый персонаж.</param>
+        public void Configure(PlayerSaveData data)
         {
-            if (_isInitialized) return;
-
-            // Двойная защита: если идентичность ещё не готова — ждём следующего события.
-            if (_progress == null || !_progress.IsIdentityReady) return;
-
-            InitializeStats();
-        }
-
-        /// <summary>
-        /// Единая точка инициализации статов выживания.
-        /// Вызывается строго один раз после подтверждения идентичности.
-        /// </summary>
-        private void InitializeStats()
-        {
-            if (_isInitialized) return;
-
-            var loadedData = _progress?.GetLoadedSaveData();
-
-            if (loadedData != null)
+            if (data != null)
             {
-                LoadFrom(loadedData);
+                LoadFrom(data);
+
+                // === ПРОВЕРКА СТАТУСА СМЕРТИ ПРИ ЗАГРУЗКЕ ===
+                if (data.isDead)
+                {
+                    Debug.Log($"[PlayerSurvivalSystem] Персонаж загружен мёртвым. Вызываем Soft Kill.", this);
+
+                    // Ставим флаги, чтобы MarkReady() не ругался, 
+                    // хотя сам процесс инициализации прерывается.
+                    _isConfigured = true; 
+                    _isDead = true;
+
+                    // Не запускаем рутину создания трупа!
+                    // Труп уже существует в мире (загружен CorpseManager).
+                    // Просто отключаем игрока и готовим UI.
+                    KillWithoutCorpse();
+                    
+                    // ВАЖНО: выходим из Configure, чтобы не идти дальше по обычной логике
+                    // MarkReady() здесь не нужен, так как Update() будет выходить по _isDead
+                    return; 
+                }
             }
             else
             {
-                // Новый персонаж или повреждённый сейв — ставим дефолты.
                 ResetToDefaults();
-
-                // Если идентичность есть, но персонаж не новый — это реальная проблема.
                 if (_progress != null && _progress.IsIdentityReady && !_progress.IsNewPlayer)
-                    Debug.LogWarning($"[PlayerSurvivalSystem] Сейв не найден для {_progress.PlayerId}, используем дефолт.");
+                    Debug.LogWarning($"[PlayerSurvivalSystem] Сейв не найден для {_progress.PlayerId}, используем дефолт.", this);
             }
 
-            _isInitialized = true;
+            _isConfigured = true;
+            _isDead = false;
+        }
 
-            // Запускаем корутину потребления СТАТУСОВ только после полной инициализации.
-            StartCoroutine(UpdateSurvivalStats());
+        private IEnumerator DelayedShowDeathScreen()
+        {
+            // Ждём, пока WorldBootstrap закончит загрузку чанков и труб.
+            // Иначе карта ещё не готова, и значок трупа будет негде поставить.
+            yield return new WaitUntil(() =>
+                WorldBootstrap.Instance != null &&
+                !WorldBootstrap.Instance.IsLoadingInProgress());
+
+            ShowDeathUI();
+            OnPlayerDied?.Invoke(); // Уведомляем подписчиков (DeathScreenManager)
+        }
+
+        /// <summary>
+        /// Разрешает Update() обрабатывать смерть. Вызывается строго после Configure().
+        /// До этого момента нулевые поля не могут привести к мгновенной смерти.
+        /// </summary>
+        public void MarkReady()
+        {
+            if (!_isConfigured)
+            {
+                Debug.LogError("[PlayerSurvivalSystem] MarkReady вызван до Configure!", this);
+                return;
+            }
+            _isReady = true;
+        }
+
+        /// <summary>
+        /// Шаг 5 оркестратора: запускает корутину потребления статов (идемпотентно).
+        /// </summary>
+        public void StartConsumption()
+        {
+            if (!_isReady)
+            {
+                Debug.LogError("[PlayerSurvivalSystem] StartConsumption вызван до MarkReady!", this);
+                return;
+            }
+            if (_consumptionRoutine != null) return;
+            _consumptionRoutine = StartCoroutine(UpdateSurvivalStats());
+        }
+
+        /// <summary>
+        /// Останавливает потребление статов (смерть / деактивация игрока).
+        /// </summary>
+        public void StopConsumption()
+        {
+            if (_consumptionRoutine == null) return;
+            StopCoroutine(_consumptionRoutine);
+            _consumptionRoutine = null;
         }
 
         private void ResetToDefaults()
@@ -167,15 +199,22 @@ namespace Assets.Scripts.Player
         // === СМЕРТЬ ===
         // ==========================================
 
+        /// <summary>
+        /// Проверка условия смерти. Работает только после полной готовности игрока.
+        /// </summary>
         private void Update()
         {
-            // Не проверяем смерть до инициализации — иначе при нулевых полях умрём мгновенно.
-            if (!_isInitialized) return;
+            // Если игрок ещё не сконфигурирован или не готов к обработке смерти — выходим
+            if (!_isReady || !_isConfigured) return;
+
+            // Если уже мёртв — ничего не делаем (рутина либо уже запущена, либо это Pre-loaded Dead)
+            if (_isDead) return;
 
             if ((DieManually || _health <= 0f) && !_isDead)
             {
                 _isDead = true;
                 _health = 0f;
+                StopConsumption();
                 StartCoroutine(OnPlayerDeathRoutine());
             }
         }
@@ -195,10 +234,21 @@ namespace Assets.Scripts.Player
 
             TogglePlayerActive(pc, false);
 
+            // Страховка: ждём менеджер трупов, а не теряем труп и инвентарь.
             if (CorpseManager.Instance == null)
             {
-                Debug.LogError("[PlayerSurvivalSystem] OnPlayerDeath: CorpseManager.Instance == null! Труп не создан.");
-                yield break;
+                Debug.LogWarning("[PlayerSurvivalSystem] CorpseManager ещё не готов — ожидание перед созданием трупа.", this);
+                float t = 0f;
+                while (CorpseManager.Instance == null && t < 10f)
+                {
+                    t += Time.unscaledDeltaTime;
+                    yield return null;
+                }
+                if (CorpseManager.Instance == null)
+                {
+                    Debug.LogError("[PlayerSurvivalSystem] CorpseManager так и не появился. Труп не создан.", this);
+                    yield break;
+                }
             }
 
             GameObject corpseBodyPrefab = CorpseManager.Instance.CorpseBodyPrefab;
@@ -224,37 +274,111 @@ namespace Assets.Scripts.Player
             ClearInventoryData(_progress.hotbarInventoryData);
             _progress.Save("PlayerDeath.ClearedInventory");
 
+            // === СОХРАНЯЕМ СТАТУС СМЕРТИ ===
+            _progress.MarkAsDead(killerId: "Unknown", deathPos: pc.transform.position);
+            _progress.Save("PlayerDeath.MarkedDead");
+
             yield return new WaitForSecondsRealtime(_deathScreenDelay);
 
             ShowDeathUI();
             OnPlayerDied?.Invoke();
         }
 
-        public void Respawn()
+        /// <summary>
+        /// Имитация смерти для загруженного мёртвого персонажа.
+        /// Отключает ввод, физику, визуал игрока, но НЕ создаёт труп 
+        /// (он уже есть в мире) и НЕ чистит инвентарь (он пуст в сейве).
+        /// Показывает экран смерти после загрузки мира.
+        /// </summary>
+        public void KillWithoutCorpse()
         {
-            var playerProgress = _progress;
-            if (playerProgress == null)
+            var pc = _progress != null ? _progress.playerController : null;
+            if (pc == null) return;
+
+            // 1. Отключаем все системы игрока (как в OnPlayerDeathRoutine)
+            TogglePlayerActive(pc, false);
+
+            // 2. Ставим флаг смерти, чтобы Update() не пытался убить снова
+            _isDead = true;
+            _health = 0f;
+            StopConsumption();
+
+            // 3. Ждём окончания загрузки мира, затем показываем UI
+            StartCoroutine(DelayedShowDeathScreenForPreLoaded());
+        }
+
+        private IEnumerator DelayedShowDeathScreenForPreLoaded()
+        {
+            // Ждём, пока WorldBootstrap закончит загрузку чанков/трупов
+            yield return new WaitUntil(() => 
+                WorldBootstrap.Instance == null || 
+                !WorldBootstrap.Instance.IsLoadingInProgress());
+            
+            ShowDeathUI();
+            OnPlayerDied?.Invoke();
+        }
+
+        /// <summary>
+        /// Возрождение игрока после смерти.
+        /// Позволяет выбрать точку спавна (регион или дефолт).
+        /// Сбрасывает статус смерти, восстанавливает статы и активирует системы.
+        /// </summary>
+        /// <param name="regionId">ID региона для респавна. null — использовать первый регион (как для нового игрока).</param>
+        public void Respawn(string regionId = null)
+        {
+            if (_progress == null)
             {
-                Debug.LogError("[PlayerSurvivalSystem] Respawn: PlayerProgress == null!");
+                Debug.LogError("[PlayerSurvivalSystem] Respawn: PlayerProgress == null!", this);
                 return;
             }
 
-            playerProgress.ReloadFromFile();
+            _isReady = false;
+            _isConfigured = false;
+            StopConsumption();
 
-            var playerController = playerProgress.playerController;
-            if (playerController != null)
-                TogglePlayerActive(playerController, true);
+            // 1. Снимаем статус смерти во внутреннем объекте прогресса
+            _progress.MarkAsAlive();
+
+            // 2. Сохраняем изменение статуса "жив" на ДИСК немедленно.
+            // Иначе следующий шаг ReloadFromFile прочитает старый файл с isDead=true.
+            _progress.Save("PlayerSurvivalSystem.Respawn.PreReload");
+
+            // 3. Перечитываем данные персонажа (уровень, энграммы, инвентарь).
+            // Внутри LoadData() увидит isDead=false и пройдет по обычной ветке.
+            _progress.ReloadFromFile(); 
+
+            // 4. Рассчитываем целевую позицию возрождения.
+            // Если regionId не передан — используем дефолтный путь (первый регион).
+            var request = !string.IsNullOrEmpty(regionId) 
+                ? RespawnRequest.ForRegion(regionId) 
+                : RespawnRequest.ForNewPlayer();
+            
+            Vector3 respawnPos = SpawnPointRegistry.Resolve(request);
+
+            // 5. Применяем позицию к контроллеру.
+            var pc = _progress.playerController;
+            if (pc != null)
+            {
+                pc.transform.position = respawnPos;
+                // Сбрасываем вертикальную скорость и поворот, чтобы игрок стоял ровно
+                pc.transform.rotation = Quaternion.identity; 
+            }
+
+            // 6. Гарантированный сброс статов выживания на максимумы (как в ARK после респавна).
+            ResetToDefaults();
+
+            // 7. Активируем компоненты игрока.
+            if (pc != null) TogglePlayerActive(pc, true);
 
             DieManually = false;
             _isDead = false;
-            _isInitialized = false; // ← сбрасываем флаг, чтобы InitializeStats прошёл заново
 
-            // ReloadFromFile вызовет OnPlayerLoaded → OnProgressLoaded → InitializeStats
-            // Но если событие уже было подписано — оно сработает автоматически.
-            // На всякий случай форсируем инициализацию сейчас:
-            InitializeStats();
-
+            StartConsumption();
             HideDeathUI();
+
+            // 8. Финальное сохранение свежего состояния (позиция спавна + полные статы).
+            _progress.Save("PlayerSurvivalSystem.Respawn.PostReset");
+            
             OnPlayerRespawned?.Invoke();
         }
 
@@ -413,18 +537,17 @@ namespace Assets.Scripts.Player
         private void TogglePlayerActive(PlayerController pc = null, bool active = true)
         {
             if (pc == null) return;
-
             pc.enabled = active;
             if (pc.TryGetComponent<PlayerInteraction>(out var interact)) interact.enabled = active;
             if (pc.TryGetComponent<PlayerEquipment>(out var equipment)) equipment.enabled = active;
             if (pc.TryGetComponent<PlayerBuildMode>(out var buildMode)) buildMode.enabled = active;
-            if (pc.TryGetComponent<ItemUsageSystem>(out var usage)) usage.enabled = active;
-            if (pc.TryGetComponent<ItemHandler>(out var handler)) handler.enabled = active;
-            if (pc.TryGetComponent<PlayerInput>(out var input)) input.enabled = active;
-            if (pc.TryGetComponent<PlayerInputHandler>(out var inputHandler)) inputHandler.enabled = active;
+            if (pc.TryGetComponent<PlayerItemUsageSystem>(out var usage)) usage.enabled = active;
+            if (pc.TryGetComponent<PlayerItemHandler>(out var handler)) handler.enabled = active;
+
+            pc.EnableInput(active);
 
             if (pc.TryGetComponent<PlayerAimingSystem>(out var aimingSyste)) aimingSyste.enabled = active;
-            if (pc.TryGetComponent<RidingController>(out var ridingController)) ridingController.enabled = active;
+            if (pc.TryGetComponent<PlayerRidingController>(out var ridingController)) ridingController.enabled = active;
 
             if (pc.TryGetComponent<CharacterController>(out var cc)) cc.enabled = active;
 

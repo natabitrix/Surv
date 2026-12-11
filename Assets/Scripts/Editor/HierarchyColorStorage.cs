@@ -114,6 +114,7 @@ namespace Assets.Scripts.Editor
         public static void SetHighlight(GameObject go, Color bg, Color txt)
         {
             if (!go) return;
+            if (bg.a <= 0.01f) bg = new Color(bg.r, bg.g, bg.b, 1f);
             EnsureLoaded();
             _cache[go] = (bg, txt);
             SaveToPrefs(go, bg, txt);

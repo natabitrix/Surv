@@ -1,19 +1,15 @@
 ﻿// Assets/Scripts/Player/PlayerController.cs
-using System;
-using System.Collections;
-using Assets.Scripts.Environment;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using Random = UnityEngine.Random;
 using Assets.Scripts.Player.Data;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.UI.Tooltip;
 using Assets.Scripts.Utils;
-using Assets.Scripts.Core;
 using Assets.Scripts.UI;
 using Assets.Scripts.Creatures;
 using System.Collections.Generic;
 using Unity.Netcode;
+using Assets.Scripts.Effects;
 
 namespace Assets.Scripts.Player
 {
@@ -32,7 +28,7 @@ namespace Assets.Scripts.Player
 
         private PlayerEquipment _equipment;
         private PlayerBuildMode _buildMode;
-        private ItemUsageSystem _itemUsageSystem;
+        private PlayerItemUsageSystem _itemUsageSystem;
         private CameraManager _cameraManager;
 
         public PlayerEquipment Equipment => _equipment;
@@ -47,8 +43,8 @@ namespace Assets.Scripts.Player
         public Transform Head; // Ссылка на объект головы (должен быть дочерним элементом тела)
         public Transform EyeCenterForCamera;
 
-        private RidingController _ridingController;
-        public RidingController RidingController => _ridingController;
+        private PlayerRidingController _ridingController;
+        public PlayerRidingController RidingController => _ridingController;
 
         public Vector2 MoveInput => _input != null ? _input.move : Vector2.zero;
         public Vector2 LookInput => _input != null ? _input.look : Vector2.zero;
@@ -170,13 +166,13 @@ namespace Assets.Scripts.Player
                 Debug.LogError("PlayerBuildMode is missing on Player!", this);
             }
 
-            _itemUsageSystem = GetComponent<ItemUsageSystem>();
+            _itemUsageSystem = GetComponent<PlayerItemUsageSystem>();
             if (_itemUsageSystem == null)
             {
                 Debug.LogError("ItemUsageSystem is missing on Player!", this);
             }
 
-            _ridingController = GetComponent<RidingController>();
+            _ridingController = GetComponent<PlayerRidingController>();
             if (_ridingController == null)
             {
                 Debug.LogError("RidingController is missing on Player!", this);
@@ -199,21 +195,15 @@ namespace Assets.Scripts.Player
                 _mainCamera = GameObject.FindGameObjectWithTag("MainCamera");
             }
 
-            // ДОБАВЛЕНО (Шаг 3.7b): болванчик (не LocalPlayer) не читает ввод —
-            // иначе второй PlayerInput ловит ту же клавиатуру (E, ЛКМ и т.д.)
-            if (this != LocalPlayer)
-            {
-                if (_playerInput != null) _playerInput.enabled = false;
-                if (_input != null) _input.enabled = false;
-            }
-
-            // _panelsUIController = GameAssets.Instance.PanelsUIController;
             // _visualEffects = GameAssets.Instance.VisualEffects;
 
             if (PanelsUIController.Instance != null)
                 _panelsUIController = PanelsUIController.Instance;
             else
                 Debug.LogError($"[PlayerController] PanelsUIController.Instance is NULL!", this);
+
+            // Пассивный старт: ввод включает только PlayerInitializer на шаге Activation.
+            EnableInput(false);
         }
 
         private void Start()
@@ -244,11 +234,6 @@ namespace Assets.Scripts.Player
             _defaultHeight = _controller.height;
 
             if (Head != null) _initialHeadLocalEulerAngles = Head.localEulerAngles;
-
-            // ✅ Регистрируемся здесь — PlayerProgress.Awake уже гарантированно отработал:
-            if (_progress != null)
-                _progress.RegisterPlayerController(this);
-
 
         }
 
@@ -359,47 +344,57 @@ namespace Assets.Scripts.Player
         public bool IsAlive() => _survivalSystem.IsAlive();
 
         /// <summary>
-        /// Пункт 1: PlayerId приходит из PlayerNetworkIdentity после сетевого спавна,
-        /// когда OwnerClientId уже известен. Заодно определяется, кто из игроков локальный.
+        /// Назначает PlayerId и определяет локального игрока.
+        /// Вызывается из PlayerProgress.AssignIdentity-цепочки (через PlayerInitializer).
+        /// Управление вводом/камерой вынесено в EnableInput().
         /// </summary>
         public void SetPlayerId(string playerId, bool isLocalOwner)
         {
             _playerId = playerId;
 
-            if (!AllPlayers.Contains(this))
-                AllPlayers.Add(this);
+            if (!AllPlayers.Contains(this)) AllPlayers.Add(this);
 
             if (isLocalOwner)
             {
                 LocalPlayer = this;
-                // локальный игрок должен читать ввод
-                if (_playerInput != null) _playerInput.enabled = true;
-                if (_input != null) _input.enabled = true;
             }
-            else
+            else if (LocalPlayer == this)
             {
-                // чужой игрок ввод не читает (см. Awake, Шаг 3.7b)
-                if (_playerInput != null) _playerInput.enabled = false;
-                if (_input != null) _input.enabled = false;
+                LocalPlayer = null;
+            }
+        }
 
-                // Пункт: чужая камера не должна конкурировать за CinemachineBrain
-                if (LocalPlayer == this) LocalPlayer = null;
+        /// <summary>
+        /// Шаг 3 оркестратора: привязка систем игрока к контроллеру.
+        /// Только сохранение ссылок, без побочных эффектов.
+        /// </summary>
+        public void BindSystems(PlayerProgress progress, PlayerSurvivalSystem survival, InventoryManager inventory)
+        {
+            _progress = progress;
+            _survivalSystem = survival;
+            // InventoryManager контроллеру напрямую не нужен — ссылка хранится в прогрессе,
+            // параметр оставлен для симметрии цепочки и будущих систем.
+        }
 
-                // Отключаем управление камерой у не-владельца: иначе его vcam
-                // с приоритетом 100 перебивает vcam локального игрока.
-                if (_cameraManager != null) _cameraManager.enabled = false;
+        /// <summary>
+        /// Централизованное включение/выключение ввода и камеры игрока.
+        /// Для болванчика всегда false: иначе второй PlayerInput ловит ту же клавиатуру,
+        /// а его vcam перебивает камеру локального игрока.
+        /// </summary>
+        public void EnableInput(bool enable)
+        {
+            if (_playerInput != null) _playerInput.enabled = enable;
+            if (_input != null) _input.enabled = enable;
 
-                var vcams = GetComponentsInChildren<Unity.Cinemachine.CinemachineCamera>(true);
-                foreach (var vcam in vcams)
-                {
-                    // Исправление CS0122: m_Value — приватное поле PrioritySettings.
-                    // Публичный путь — свойство Value (оно же выставляет Enabled = true),
-                    // либо неявное преобразование int -> PrioritySettings.
-                    vcam.Priority = 0;
-                }
+            if (_input != null)
+            {
+                _input.look = Vector2.zero;
+                _input.mouseScrollDelta = 0f;
             }
 
-            // Debug.Log($"[PlayerController] {_playerId}: isLocalOwner={isLocalOwner}, LocalPlayer={(LocalPlayer != null ? LocalPlayer.PlayerId : "null")}");
+            // Камерой управляет CameraManager через Activate/Deactivate оркестратора.
+            // Здесь только снимаем её активность, чтобы не было двойного владельца приоритетов.
+            if (_cameraManager != null && !enable) _cameraManager.Deactivate();
         }
 
         public void SetMounted(bool mounted)
@@ -648,8 +643,8 @@ namespace Assets.Scripts.Player
             }
 
             // Направления
-            Vector3 forward = (_mainCamera ? _mainCamera.transform.forward : transform.forward);
-            Vector3 right = (_mainCamera ? _mainCamera.transform.right : transform.right);
+            Vector3 forward = _mainCamera ? _mainCamera.transform.forward : transform.forward;
+            Vector3 right = _mainCamera ? _mainCamera.transform.right : transform.right;
             forward.y = 0f; right.y = 0f;
             forward.Normalize(); right.Normalize();
             Vector3 moveDir = (forward * _smoothedInput.y + right * _smoothedInput.x).normalized;
@@ -1089,25 +1084,35 @@ namespace Assets.Scripts.Player
 
         private bool IsCameraUnderWater()
         {
+            // Ленивая инициализация ссылки на эффекты
+            if (_mainCamera == null)
+                _mainCamera = GameObject.FindGameObjectWithTag("MainCamera");
+
             if (_mainCamera == null) return false;
+
+            // Кэшируем компонент UnderwaterEffects один раз
+            if (_visualEffects == null && _mainCamera != null)
+                _visualEffects = _mainCamera.GetComponent<UnderwaterEffects>();
+
             Vector3 cameraPos = _mainCamera.transform.position;
             float radius = 0.01f;
-            // Проверяем, есть ли вода в точке камеры
             Collider[] colliders = Physics.OverlapSphere(cameraPos, radius, settings.WaterLayers);
+
             foreach (var col in colliders)
             {
-                // Убедимся, что это именно вода (на всякий случай)
                 if ((settings.WaterLayers & (1 << col.gameObject.layer)) != 0)
-                {
                     return true;
-                }
             }
             return false;
         }
 
         private bool IsHeadUnderWater()
         {
+            if (_mainCamera == null)
+                _mainCamera = GameObject.FindGameObjectWithTag("MainCamera");
+
             if (_mainCamera == null) return false;
+
             Vector3 headPos = _mainCamera.transform.position;
             float radius = 1.0f; //0.5f;
             return Physics.OverlapSphere(headPos, radius, settings.WaterLayers).Length > 0;

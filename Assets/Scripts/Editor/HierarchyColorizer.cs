@@ -64,6 +64,9 @@ namespace Assets.Scripts.Editor
                 EditorGUI.DrawRect(selectionRect, new Color(bg.r, bg.g, bg.b, bg.a * alpha));
             }
 
+            Debug.Log($"[Highlight] color = {bg} (a={bg.a})");
+
+
             // Рисуем текст
             var style = new GUIStyle(EditorStyles.label)
             {

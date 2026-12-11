@@ -1,191 +1,192 @@
 ﻿### Иерархия сцены: GameWorld
 ```text
-└── 🎒InventoryView
-    │  ✓ InventoryView
-    ├── CharacterPreviewCamera [выкл]
-    │      ✓ Camera
-    │      ✓ UniversalAdditionalCameraData
-    ├── InventoryCanvas
-    │   │  ✓ Canvas
-    │   │  ✓ CanvasScaler
-    │   │  ✓ GraphicRaycaster
-    │   ├── TopButtons [выкл]
-    │   │   │  ✓ CanvasRenderer
-    │   │   │  ✗ HorizontalLayoutGroup
-    │   │   ├── InventoryButton [выкл]
-    │   │   │   └── InventoryButtonButton [выкл]
-    │   │   │       │  ✓ CanvasRenderer
-    │   │   │       │  ✓ Button
-    │   │   │       ├── ButtonBg2 [выкл]
-    │   │   │       │      ✓ CanvasRenderer
-    │   │   │       │      ✓ Image
-    │   │   │       │      ✓ Shadow
-    │   │   │       └── Icon [выкл]
-    │   │   │              ✓ CanvasRenderer
-    │   │   │              ✓ Image
-    │   │   │              ✓ Shadow
-    │   │   ├── EngramsButton [выкл]
-    │   │   │   └── EngramsButtonButton [выкл]
-    │   │   │       │  ✓ CanvasRenderer
-    │   │   │       │  ✓ Button
-    │   │   │       ├── ButtonBg2 [выкл]
-    │   │   │       │      ✓ CanvasRenderer
-    │   │   │       │      ✓ Image
-    │   │   │       │      ✓ Shadow
-    │   │   │       ├── Icon [выкл]
-    │   │   │       │      ✓ CanvasRenderer
-    │   │   │       │      ✓ Image
-    │   │   │       │      ✓ Shadow
-    │   │   │       └── Points Count Text [выкл]
-    │   │   │              ✓ CanvasRenderer
-    │   │   │              ✓ TextMeshProUGUI
-    │   │   └── CloseAllButton [выкл]
-    │   │       │  ✓ LayoutElement
-    │   │       └── CloseAllButtonButton [выкл]
-    │   │           │  ✓ CanvasRenderer
-    │   │           │  ✓ Button
-    │   │           ├── ButtonBg2 [выкл]
-    │   │           │      ✓ CanvasRenderer
-    │   │           │      ✓ Image
-    │   │           │      ✓ Shadow
-    │   │           └── Icon [выкл]
-    │   │                  ✓ CanvasRenderer
-    │   │                  ✓ Image
-    │   │                  ✓ Shadow
-    │   ├── EngramsPanel [выкл]
-    │   │   │  ✓ CanvasRenderer
-    │   │   ├── PanelBg [выкл]
-    │   │   │   │  ✓ CanvasRenderer
-    │   │   │   │  ✓ Image
-    │   │   │   │  ✓ Shadow
-    │   │   │   │  ✓ LayoutElement
-    │   │   │   └── PanelBgMask [выкл]
-    │   │   │       │  ✓ CanvasRenderer
-    │   │   │       │  ✓ Image
-    │   │   │       │  ✓ RectMask2D
-    │   │   │       └── PanelBg2 [выкл]
-    │   │   │              ✓ CanvasRenderer
-    │   │   │              ✓ Image
-    │   │   ├── Header [выкл]
-    │   │   │   └── Title [выкл]
-    │   │   │          ✓ CanvasRenderer
-    │   │   │          ✓ TextMeshProUGUI
-    │   │   └── Engram Slots Scroll View [выкл]
-    │   │       │  ✓ CanvasRenderer
-    │   │       │  ✓ Image
-    │   │       │  ✓ ScrollRect
-    │   │       ├── Viewport [выкл]
-    │   │       │   │  ✓ CanvasRenderer
-    │   │       │   │  ✓ Image
-    │   │       │   │  ✓ Mask
-    │   │       │   └── Content [выкл]
-    │   │       └── Scrollbar Vertical [выкл]
-    │   │           │  ✓ CanvasRenderer
-    │   │           │  ✓ Image
-    │   │           │  ✓ Scrollbar
-    │   │           └── Sliding Area [выкл]
-    │   ├── InventoryPanel [выкл]
-    │   │   │  ✓ HorizontalLayoutGroup
-    │   │   │  ✓ CanvasRenderer
-    │   │   ├── Left [выкл]
-    │   │   │   ├── PanelBg [выкл]
-    │   │   │   │   │  ✓ CanvasRenderer
-    │   │   │   │   │  ✓ Image
-    │   │   │   │   │  ✓ Shadow
-    │   │   │   │   │  ✓ LayoutElement
-    │   │   │   │   └── PanelBgMask [выкл]
-    │   │   │   │          ✓ CanvasRenderer
-    │   │   │   │          ✓ Image
-    │   │   │   │          ✓ RectMask2D
-    │   │   │   └── PlayerLeftPanel [выкл]
-    │   │   │       │  ✓ VerticalLayoutGroup
-    │   │   │       ├── Header [выкл]
-    │   │   │       │      ✓ HorizontalLayoutGroup
-    │   │   │       ├── Buttons [выкл]
-    │   │   │       │      ✓ CanvasRenderer
-    │   │   │       │      ✓ HorizontalLayoutGroup
-    │   │   │       ├── Inventory Slots Scroll View [выкл]
-    │   │   │       │      ✓ CanvasRenderer
-    │   │   │       │      ✓ Image
-    │   │   │       │      ✓ ScrollRect
-    │   │   │       └── Crafting Slots Scroll View [выкл]
-    │   │   │              ✓ CanvasRenderer
-    │   │   │              ✓ Image
-    │   │   │              ✓ ScrollRect
-    │   │   │              ✓ CraftingUI
-    │   │   ├── Center [выкл]
-    │   │   │   ├── PanelBg [выкл]
-    │   │   │   │   │  ✓ CanvasRenderer
-    │   │   │   │   │  ✓ Image
-    │   │   │   │   │  ✓ Shadow
-    │   │   │   │   │  ✓ LayoutElement
-    │   │   │   │   └── PanelBgMask [выкл]
-    │   │   │   │          ✓ CanvasRenderer
-    │   │   │   │          ✓ Image
-    │   │   │   │          ✓ RectMask2D
-    │   │   │   ├── PlayerCenterPanel [выкл]
-    │   │   │   │   │  ✓ VerticalLayoutGroup
-    │   │   │   │   ├── Header [выкл]
-    │   │   │   │   │      ✗ HorizontalLayoutGroup
-    │   │   │   │   ├── InfoPanel [выкл]
-    │   │   │   │   │      ✓ CanvasRenderer
-    │   │   │   │   │      ✗ Image
-    │   │   │   │   │      ✓ HorizontalLayoutGroup
-    │   │   │   │   ├── XP Bar [выкл]
-    │   │   │   │   │      ✓ CanvasRenderer
-    │   │   │   │   │      ✓ Image
-    │   │   │   │   └── StatAllocationPanel [выкл]
-    │   │   │   │          ✓ VerticalLayoutGroup
-    │   │   │   └── OtherCenterPanel [выкл]
-    │   │   │       │  ✓ CanvasRenderer
-    │   │   │       │  ✓ VerticalLayoutGroup
-    │   │   │       └── Header [выкл]
-    │   │   │              ✓ HorizontalLayoutGroup
-    │   │   └── Right [выкл]
-    │   │       ├── PanelBg [выкл]
-    │   │       │   │  ✓ CanvasRenderer
-    │   │       │   │  ✓ Image
-    │   │       │   │  ✓ Shadow
-    │   │       │   │  ✓ LayoutElement
-    │   │       │   └── PanelBgMask [выкл]
-    │   │       │          ✓ CanvasRenderer
-    │   │       │          ✓ Image
-    │   │       │          ✓ RectMask2D
-    │   │       ├── PlayerRightPanel [выкл]
-    │   │       │   │  ✓ CanvasRenderer
-    │   │       │   ├── CharacterPreviewImageBorder [выкл]
-    │   │       │   │      ✓ CanvasRenderer
-    │   │       │   │      ✓ Shadow
-    │   │       │   │      ✓ Image
-    │   │       │   └── CharacterPreviewImage [выкл]
-    │   │       │          ✓ CanvasRenderer
-    │   │       │          ✓ RawImage
-    │   │       │          ✗ Shadow
-    │   │       └── OtherRightPanel [выкл]
-    │   │           │  ✓ VerticalLayoutGroup
-    │   │           ├── Header [выкл]
-    │   │           │      ✓ HorizontalLayoutGroup
-    │   │           ├── Buttons [выкл]
-    │   │           │      ✓ CanvasRenderer
-    │   │           │      ✓ HorizontalLayoutGroup
-    │   │           └── Inventory Slots Scroll View [выкл]
-    │   │                  ✓ CanvasRenderer
-    │   │                  ✓ Image
-    │   │                  ✓ ScrollRect
-    │   ├── Hotbar
-    │   │      ✓ CanvasRenderer
-    │   │      ✗ Image
-    │   │      ✓ GridLayoutGroup
-    │   │      ✗ HotbarUI
-    │   └── DragLayer
-    │          ✓ CanvasRenderer
-    └── UIScripts
-           ✓ InventoryUI
-           ✓ CraftingUI
-           ✓ EngramUI
-           ✓ HotbarUI
-           ✓ ChestUI
-           ✓ CharacterPreviewManager
+├── WorldBootstrap
+│      ✓ WorldBootstrap
+├── GameAssets
+│   │  ✓ GameAssets
+│   ├── ToolTipManager
+│   │   │  ✓ TooltipManager
+│   │   └── TooltipCanvas
+│   │          ✓ Canvas
+│   │          ✓ CanvasScaler
+│   │          ✓ GraphicRaycaster
+│   │          ✓ CanvasRenderer
+│   ├── NotificationManager
+│   │   │  ✓ NotificationManager
+│   │   ├── NotificationLeftCanvas
+│   │   │      ✓ Canvas
+│   │   │      ✓ CanvasScaler
+│   │   │      ✓ GraphicRaycaster
+│   │   │      ✓ CanvasRenderer
+│   │   │      ✓ VerticalLayoutGroup
+│   │   └── NotificationTopCanvas
+│   │       │  ✓ Canvas
+│   │       │  ✓ CanvasScaler
+│   │       │  ✓ GraphicRaycaster
+│   │       │  ✓ CanvasRenderer
+│   │       └── NoteTopUI [выкл]
+│   │              ✓ CanvasRenderer
+│   ├── LoadingScreenManager
+│   │   │  ✓ LoadingScreenManager
+│   │   └── LoadingScreenCanvas [выкл]
+│   │       │  ✓ Canvas
+│   │       │  ✓ CanvasScaler
+│   │       │  ✓ GraphicRaycaster
+│   │       │  ✓ CanvasRenderer
+│   │       ├── LoadingScreenBackground [выкл]
+│   │       │      ✓ CanvasRenderer
+│   │       │      ✓ Image
+│   │       └── LoadingScreenProggressBar [выкл]
+│   │              ✓ CanvasRenderer
+│   │              ✓ Image
+│   │              ✓ LayoutElement
+│   ├── PauseManager
+│   │   │  ✓ PauseManager
+│   │   └── PauseCanvas [выкл]
+│   │       │  ✓ Canvas
+│   │       │  ✓ CanvasScaler
+│   │       │  ✓ GraphicRaycaster
+│   │       │  ✓ CanvasRenderer
+│   │       ├── FullOverlay [выкл]
+│   │       │      ✓ CanvasRenderer
+│   │       │      ✓ Image
+│   │       ├── PausePanel [выкл]
+│   │       │      ✓ CanvasRenderer
+│   │       │      ✓ ContentSizeFitter
+│   │       │      ✓ LayoutElement
+│   │       │      ✓ VerticalLayoutGroup
+│   │       └── SettingsPanel [выкл]
+│   │              ✓ CanvasRenderer
+│   │              ✓ VerticalLayoutGroup
+│   ├── PanelsUIController
+│   │      ✓ PanelsUIController
+│   ├── AudioManager
+│   │      ✓ AudioManager
+│   ├── LanguageManager
+│   │      ✓ LanguageManager
+│   └── InventoryEventsHub
+│          ✓ InventoryEventsHub
+├── GameManagers
+│   ├── InventoryManager
+│   │      ✓ InventoryManager
+│   ├── HUDManager
+│   │   │  ✓ HUDManager
+│   │   └── HUDView
+│   │       │  ✓ HUDView
+│   │       └── HUDCanvas
+│   │              ✓ Canvas
+│   │              ✓ CanvasScaler
+│   │              ✓ GraphicRaycaster
+│   ├── AimUI
+│   │   │  ✓ AimUI
+│   │   └── AimCanvas
+│   │       │  ✓ Canvas
+│   │       │  ✓ CanvasScaler
+│   │       │  ✓ GraphicRaycaster
+│   │       └── AimCrosshair [выкл]
+│   │              ✓ CanvasRenderer
+│   │              ✓ Image
+│   ├── ChestUIManager
+│   │      ✓ ChestUIManager
+│   ├── RadialMenuController
+│   │   │  ✓ RadialMenuController
+│   │   └── RadialMenuCanvas [выкл]
+│   │       │  ✓ Canvas
+│   │       │  ✓ CanvasScaler
+│   │       │  ✓ GraphicRaycaster
+│   │       └── Panel [выкл]
+│   │              ✓ CanvasRenderer
+│   │              ✓ Image
+│   ├── ArrowPool
+│   │      ✓ ArrowPool
+│   ├── CombatAudioManager
+│   │      ✓ CombatAudioManager
+│   ├── EntityInfoPanelManager
+│   │   │  ✓ EntityInfoPanelManager
+│   │   └── EntityInfoCanvas
+│   │       │  ✓ Canvas
+│   │       │  ✓ CanvasScaler
+│   │       │  ✓ GraphicRaycaster
+│   │       └── EntityInfoPanel [выкл]
+│   │              ✓ VerticalLayoutGroup
+│   │              ✓ EntityInfoPanel
+│   │              ✓ ContentSizeFitter
+│   ├── DamageNumberPool
+│   │   │  ✓ DamageNumberPool
+│   │   └── DamageNumberCanvas
+│   │          ✓ Canvas
+│   │          ✓ CanvasScaler
+│   │          ✓ GraphicRaycaster
+│   ├── DeathScreenManager
+│   │   │  ✓ DeathScreenManager
+│   │   └── DeathScreenCanvas [выкл]
+│   │       │  ✓ Canvas
+│   │       │  ✓ CanvasScaler
+│   │       │  ✓ GraphicRaycaster
+│   │       │  ✓ CanvasRenderer
+│   │       └── FullOverlay [выкл]
+│   │              ✓ CanvasRenderer
+│   │              ✓ Image
+│   └── CreatureSpawner [выкл]
+│          ✓ CreatureSpawner
+├── MainCamera
+│      ✓ Camera
+│      ✓ AudioListener
+│      ✓ CinemachineBrain
+│      ✓ UniversalAdditionalCameraData
+│      ✓ UnderwaterEffects
+├── Directional Light
+│      ✓ Light
+│      ✓ UniversalAdditionalLightData
+├── PostProcessing
+│   ├── PostProcessingDefaultVolume
+│   │      ✓ Volume
+│   ├── UnderWaterVolume
+│   │      ✓ Volume
+│   └── PlayerHurtVolume
+│          ✓ Volume
+├── EventSystem
+│      ✓ EventSystem
+│      ✓ InputSystemUIInputModule
+├── NavMeshBacker
+│      ✓ NavMeshSurface
+└── Interactables
+    ├── Chest
+    │   │  ✓ BoxCollider
+    │   │  ✓ ChestController
+    │   │  ✓ ChestInventory
+    │   │  ✓ Structure
+    │   │  ✓ RadialMenu
+    │   ├── ChestTop
+    │   │      ✓ MeshFilter
+    │   │      ✓ MeshRenderer
+    │   │      ✓ Animator
+    │   └── ChestBottom
+    │          ✓ MeshFilter
+    │          ✓ MeshRenderer
+    ├── LootBox
+    │   │  ✓ BoxCollider
+    │   │  ✓ ChestController
+    │   │  ✓ ChestInventory
+    │   │  ✓ Structure
+    │   │  ✓ RadialMenu
+    │   ├── ChestTop
+    │   │      ✓ MeshFilter
+    │   │      ✓ MeshRenderer
+    │   │      ✓ Animator
+    │   └── ChestBottom
+    │          ✓ MeshFilter
+    │          ✓ MeshRenderer
+    ├── ForestLadder
+    │      ✓ MeshFilter
+    │      ✓ MeshRenderer
+    │      ✓ BoxCollider
+    └── AxeMetall
+           ✓ MeshFilter
+           ✓ MeshRenderer
+           ✓ MeshCollider
+           ✓ Pickable
+           ✓ Rigidbody
 ```
 ✓ — активные компоненты, ✗ — неактивные, [выкл] — неактивный объект  
-*На схеме отображена ограниченная вложенность до 5 уровня.*
+*На схеме отображена ограниченная вложенность до 3 уровня.*

@@ -13,7 +13,7 @@ GameObject:
   m_Layer: 0
   m_Name: GameAssets
   m_TagString: Untagged
-  m_Icon: {fileID: 2800000, guid: b1914234e55f76a47a75299d1c083b2f, type: 3}
+  m_Icon: {fileID: 5721338939258241955, guid: 0000000000000000d000000000000000, type: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
@@ -61,7 +61,6 @@ MonoBehaviour:
   _lootBagPrefab: {fileID: 4309089054926544229, guid: 27ea0d0c5535c3d47a83045f2d6eeb8a, type: 3}
   _notificationSoundConfig: {fileID: 11400000, guid: e5743533e1ad60f4da32f36a3e201872, type: 2}
   _radialMenuGlobalConfig: {fileID: 11400000, guid: 059778584d987064dbc27052d945270f, type: 2}
-  _playerCamera: {fileID: 0}
 --- !u!1001 &586214160830932678
 PrefabInstance:
   m_ObjectHideFlags: 0

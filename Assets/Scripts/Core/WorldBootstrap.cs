@@ -62,7 +62,7 @@ namespace Assets.Scripts.Core
             Instance = this;
             // НЕ создаём менеджеры здесь. GameAssets может быть ещё не готов
             // (порядок Awake в Unity не гарантирован между объектами).
-            Debug.Log("===ЗАГРУЗКА===: WorldBootstrap Awake");
+            // Debug.Log("===ЗАГРУЗКА===: WorldBootstrap Awake");
         }
 
         private void Start()
@@ -118,23 +118,25 @@ namespace Assets.Scripts.Core
             }
 
             // 3. Ждём PlayerController — он регистрируется в PlayerProgress из PlayerController.Awake.
-            // while (PlayerController.LocalPlayer == null)
-            //     yield return null;
             // === Ожидание LocalPlayer (работает для обоих режимов) ===
             float timer = 0f;
-            while (PlayerController.LocalPlayer == null)
+
+            PlayerInitializer initializer = null;
+            while (initializer == null || !initializer.IsInitialized)
             {
-                timer += Time.deltaTime;
-                if (timer > 5f)
+                if (PlayerController.LocalPlayer != null && initializer == null)
+                    initializer = PlayerController.LocalPlayer.GetComponent<PlayerInitializer>();
+
+                timer += Time.unscaledDeltaTime;
+                if (timer > 15f)
                 {
-                    Debug.LogError("[WorldBootstrap] LocalPlayer не появился за 5 секунд!");
+                    Debug.LogError("[WorldBootstrap] Инициализация игрока не завершилась за 15 секунд!");
                     yield break;
                 }
                 yield return null;
             }
 
             var playerController = PlayerController.LocalPlayer;
-            yield return null; // дать PlayerController.Start() выполниться
 
             // ===== PRE-TASK 0: Ожидание опоры под игроком =====
             // Корректируем позицию ДО загрузки мира, чтобы игрок не проваливался
@@ -143,7 +145,7 @@ namespace Assets.Scripts.Core
             {
                 yield return WaitForGround(playerController);
             }
-
+            
             // 4. Регистрируем задачи.
             var lsm = LoadingScreenManager.Instance;
             if (lsm == null)
@@ -152,8 +154,9 @@ namespace Assets.Scripts.Core
                 yield break;
             }
 
-            Vector3 defaultPlayerSpawnPoint = new(140f, 10f, 1f);
-            var playerPos = playerController != null ? playerController.transform.position : defaultPlayerSpawnPoint;
+            var playerPos = playerController != null 
+                ? playerController.transform.position 
+                : SpawnPointRegistry.GetNewPlayerSpawnPoint();
             // Debug.Log($"[WorldBootstrap] Player Position: {playerPos.x}, {playerPos.y}, {playerPos.z}");
 
             lsm.RegisterTask("Загрузка трупов...", CorpseManager.LoadAllCorpsesAsync());
@@ -165,6 +168,10 @@ namespace Assets.Scripts.Core
             lsm.StartLoading();
         }
 
+        /// <summary>
+        /// Ручной спавн локального игрока в синглплеере.
+        /// Всю инициализацию выполняет PlayerInitializer.InitializeForSingle.
+        /// </summary>
         private void SpawnLocalPlayerManual()
         {
             GameObject playerPrefab = NetworkManager.Singleton?.NetworkConfig?.PlayerPrefab;
@@ -174,21 +181,21 @@ namespace Assets.Scripts.Core
                 return;
             }
 
-            Vector3 spawnPos = new Vector3(140f, 15f, 0f);
+            Vector3 spawnPos = SpawnPointRegistry.GetNewPlayerSpawnPoint();
             GameObject playerGO = Instantiate(playerPrefab, spawnPos, Quaternion.identity);
 
-            var pc = playerGO.GetComponent<PlayerController>();
-            if (pc != null)
-            {
-                // Единый ID: GUID из LocalProfile
-                string id = LocalProfile.HasCharacter
-                    ? LocalProfile.CharacterId
-                    : "player_single";
-                pc.SetPlayerId(id, true);
+            // Сетевые компоненты в сингле не нужны — убираем до инициализации.
+            var netObj = playerGO.GetComponent<NetworkObject>();
+            if (netObj != null) Destroy(netObj);
 
-                var netObj = playerGO.GetComponent<Unity.Netcode.NetworkObject>();
-                if (netObj != null) Destroy(netObj);
+            var initializer = playerGO.GetComponent<PlayerInitializer>();
+            if (initializer == null)
+            {
+                Debug.LogError("[WorldBootstrap] PlayerInitializer не найден на префабе игрока!");
+                return;
             }
+
+            initializer.InitializeForSingle(LocalProfile.CharacterId);
         }
 
         /// <summary>
@@ -262,6 +269,17 @@ namespace Assets.Scripts.Core
             WorldManager.Initialize(_chunkSize, _loadRadiusInChunks, _saveInterval);
 
             gameObject.AddComponent<NetworkDisconnectHandler>();
+        }
+
+        /// <summary>
+        /// True, если сейчас идёт загрузка чанков/трупов/сумок через LoadingScreenManager.
+        /// Используется PlayerSurvivalSystem для отложенного показа экрана смерти:
+        /// нельзя показывать UI, пока мир не прогрузился (иначе конфликт курсора и гонка инициализации).
+        /// </summary>
+        public bool IsLoadingInProgress()
+        {
+            var lsm = LoadingScreenManager.Instance;
+            return lsm != null && lsm.IsLoading;
         }
 
         private void OnDestroy()

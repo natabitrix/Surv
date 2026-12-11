@@ -129,7 +129,7 @@ namespace Assets.Scripts.Interactables
         {
             if (amount <= 0 || item == null) return;
 
-            var handler = playerInteraction?.GetComponent<ItemHandler>();
+            var handler = playerInteraction?.GetComponent<PlayerItemHandler>();
             if (handler != null)
             {
                 handler.PickupItem(item, amount);

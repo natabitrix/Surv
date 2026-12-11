@@ -59,6 +59,7 @@ crashlytics-build.properties
 
 copy_rename.py
 _AICONTEXT_.txt
+_AICONTEXT_.md
 
 Assets/TextMesh\ Pro/
 Assets/_Recovery/
