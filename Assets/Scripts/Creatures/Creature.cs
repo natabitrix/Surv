@@ -374,15 +374,7 @@ namespace Assets.Scripts.Creatures
 
         void Update()
         {
-            // ДОБАВЛЕНО (Шаг 3.5c): данные ещё не загружены (Start не отработал) — пропускаем кадр
             if (_data == null || _taming == null) return;
-
-            // // ПРАВКА (11c-1): если ссылка на игрока всё ещё null, пробуем взять LocalPlayer
-            // if (_playerTransform == null)
-            // {
-            //     var lp = PlayerController.LocalPlayer;
-            //     if (lp != null) _playerTransform = lp.transform;
-            // }
 
             // Обновляем цель (ближайший живой игрок)
             UpdatePlayerTarget();
@@ -421,8 +413,6 @@ namespace Assets.Scripts.Creatures
                 // === Верхом — AI не работает ===
                 if (_riding != null && _riding.IsRidden)
                 {
-                    // var pc = PlayerController.LocalPlayer;
-                    // if (pc != null)
                     // Ввод читает ТОЛЬКО тот клиент, чей игрок сидит в седле.
                     // Остальные получают движение через NetworkTransform существа.
                     if (_riding.IsLocallyRidden)
@@ -675,6 +665,11 @@ namespace Assets.Scripts.Creatures
             if (_agent == null) return;
 
             float currentSpeed = _agent.velocity.magnitude;
+            
+            // ДОБАВЛЕНО: мёртвая зона для предотвращения ложной анимации
+            // при микро-дрейфе NavMeshAgent на клиенте
+            if (currentSpeed < 0.05f) currentSpeed = 0f;
+
             animator.SetFloat(animIDSpeed, currentSpeed);
             animator.SetBool(animIDIsMoving, currentSpeed > 0.1f);
         }

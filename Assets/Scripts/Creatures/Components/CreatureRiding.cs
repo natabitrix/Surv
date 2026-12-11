@@ -137,7 +137,20 @@ namespace Assets.Scripts.Creatures.Components
             _isRidden = true;
             _cameraManager = rider.GetComponent<CameraManager>();
 
+            // var netObj = GetComponent<Unity.Netcode.NetworkObject>();
+            // Debug.Log($"[Mount] IsOwner={netObj.IsOwner}, OwnerClientId={netObj.OwnerClientId}, LocalClientId={NetworkManager.Singleton.LocalClientId}");
+
             StopAgent();
+
+            // ДОБАВЛЕНО: Принудительный сброс скорости на ВСЕХ машинах.
+            // На клиенте NavMeshAgent может иметь остаточную velocity от AI,
+            // что вызывает ложную анимацию ходьбы при нулевом перемещении.
+            if (_creature.Agent != null && _creature.Agent.isOnNavMesh)
+            {
+                _creature.Agent.velocity = Vector3.zero;
+                _creature.Agent.nextPosition = transform.position; // Сбрасываем внутреннюю позицию агента
+            }
+
 
             var rc = rider.GetComponent<PlayerRidingController>();
 
@@ -187,9 +200,11 @@ namespace Assets.Scripts.Creatures.Components
 
             if (agent != null && agent.enabled && agent.isOnNavMesh)
             {
+                agent.ResetPath();        // ← КРИТИЧНО: удаляет текущую цель следования
                 agent.isStopped = true;
                 agent.velocity = Vector3.zero;
                 agent.updateRotation = false;
+                agent.autoRepath = false; // ← Запрещаем перестроение пути
             }
         }
 
@@ -199,6 +214,7 @@ namespace Assets.Scripts.Creatures.Components
 
             if (agent != null && agent.enabled && agent.isOnNavMesh)
             {
+                agent.autoRepath = true;    // ← Возвращаем автоперестроение
                 agent.isStopped = false;
                 agent.updateRotation = true;
             }
@@ -247,6 +263,10 @@ namespace Assets.Scripts.Creatures.Components
             {
                 agent.isStopped = true;
                 agent.velocity = Vector3.zero;
+                // ДОБАВЛЕНО: фиксируем позицию агента, чтобы он не "дрейфовал"
+                // из-за внутренней интеграции NavMeshAgent на клиенте
+                if (agent.isOnNavMesh)
+                    agent.nextPosition = _creature.transform.position;
             }
         }
     }

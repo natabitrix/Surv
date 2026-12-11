@@ -34,7 +34,7 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature == null)
                 Debug.LogError($"[CreatureTamedAI] Нет Creature на {gameObject.name}!");
         }
-        
+
         // ==========================================
         // === TICK ===
         // ==========================================
@@ -44,6 +44,15 @@ namespace Assets.Scripts.Creatures.Components
         {
             if (_creature == null) return;
             if (_creature.Agent == null) return;
+
+            // Если существо оседлано, AI не должен ничего делать
+            if (_creature.Riding != null && _creature.Riding.IsRidden)
+            {
+                // На всякий случай убеждаемся, что агент стоит
+                if (_creature.Agent.isOnNavMesh && !_creature.Agent.isStopped)
+                    _creature.Agent.isStopped = true;
+                return;
+            }
 
             HandleTamedState();
 
@@ -152,6 +161,7 @@ namespace Assets.Scripts.Creatures.Components
                 // Остановиться
                 agent.isStopped = true;
             }
+            // Debug.Log($"[AI BUG] FollowOwner вызван для {_creature.name}, IsRidden={_creature.Riding?.IsRidden}");
             // Между stopDist и chaseDist — не трогаем (гистерезис)
         }
 
@@ -180,6 +190,8 @@ namespace Assets.Scripts.Creatures.Components
             {
                 StartTamedWandering();
             }
+
+            // Debug.Log($"[AI BUG] WanderTamed вызван для {_creature.name}, IsRidden={_creature.Riding?.IsRidden}");
         }
 
         private void StartTamedWandering()

@@ -7,6 +7,7 @@ using Newtonsoft.Json;
 using Assets.Scripts.Core;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Creatures.Taming
 {
@@ -123,6 +124,11 @@ namespace Assets.Scripts.Creatures.Taming
 
         public IEnumerator LoadAllTamingCreaturesAsync()
         {
+            // В мультиплеере только сервер загружает и спавнит существ.
+            // Клиенты получают их автоматически через NGO после Spawn().
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+                yield break;
+
             if (!Directory.Exists(_saveDirectory)) yield break;
 
             string[] files = Directory.GetFiles(_saveDirectory, "taming_*.save");
@@ -175,6 +181,10 @@ namespace Assets.Scripts.Creatures.Taming
             }
         }
 
+        // Assets/Scripts/Creatures/Taming/TamingManager.cs
+        // Метод: SpawnFromData()
+        // Место: полная замена метода
+
         private void SpawnFromData(TamingSaveData data)
         {
             if (_loadedCreatures.ContainsKey(data.instanceId)) return;
@@ -190,7 +200,35 @@ namespace Assets.Scripts.Creatures.Taming
             Vector3 pos = new Vector3(data.posX, data.posY, data.posZ);
             Quaternion rot = new Quaternion(data.rotX, data.rotY, data.rotZ, data.rotW);
 
-            GameObject go = Instantiate(creatureData.prefab, pos, rot);
+            GameObject go;
+            bool isNetworked = NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer;
+
+            if (isNetworked)
+            {
+                // === СЕТЕВОЙ СПАВН ===
+                var prefabNetObj = creatureData.prefab.GetComponent<NetworkObject>();
+                if (prefabNetObj == null)
+                {
+                    Debug.LogError($"[TamingManager] Префаб '{data.creatureId}' не имеет NetworkObject!");
+                    File.Delete(GetSavePath(data.instanceId));
+                    return;
+                }
+
+                // Создаём экземпляр NetworkObject
+                var spawnedNetObj = Instantiate(prefabNetObj, pos, rot);
+
+                // ВАЖНО: Сначала Spawn(), потом настройка данных.
+                // Spawn() триггерит OnNetworkSpawn на всех клиентах.
+                spawnedNetObj.Spawn();
+
+                go = spawnedNetObj.gameObject;
+            }
+            else
+            {
+                // === СИНГЛПЛЕЕР ===
+                go = Instantiate(creatureData.prefab, pos, rot);
+            }
+
             string statusName = data.tamed ? "tamed" : "knockedout";
             go.name = $"{data.creatureId}_{statusName}_{data.instanceId.Substring(0, 6)}";
 
@@ -198,17 +236,28 @@ namespace Assets.Scripts.Creatures.Taming
             if (creature == null)
             {
                 Debug.LogError("[TamingManager] Префаб без Creature!");
-                Destroy(go);
+                if (isNetworked)
+                {
+                    var netObj = go.GetComponent<NetworkObject>();
+                    if (netObj != null && netObj.IsSpawned) netObj.Despawn(true);
+                    else Destroy(go);
+                }
+                else Destroy(go);
                 return;
             }
 
-            // === НОВОЕ: инициализируем данные ДО восстановления статов,
-            // иначе Creature.Start() на следующем кадре затрёт health/food/stamina ===
+            // Инициализируем данные ДО восстановления статов
             if (!creature.EnsureDataInitialized())
             {
                 Debug.LogError($"[TamingManager] Не удалось инициализировать '{data.creatureId}', файл удалён.");
                 File.Delete(GetSavePath(data.instanceId));
-                Destroy(go);
+                if (isNetworked)
+                {
+                    var netObj = go.GetComponent<NetworkObject>();
+                    if (netObj != null && netObj.IsSpawned) netObj.Despawn(true);
+                    else Destroy(go);
+                }
+                else Destroy(go);
                 return;
             }
 
@@ -220,7 +269,6 @@ namespace Assets.Scripts.Creatures.Taming
             creature.knockedOut = data.knockedOut;
             creature.TamingInstanceId = data.instanceId;
 
-            // владелец
             creature.ownerPlayerId = data.ownerPlayerId ?? "";
             creature.ownerTribeId = data.ownerTribeId ?? "";
 
@@ -228,8 +276,6 @@ namespace Assets.Scripts.Creatures.Taming
             creature.SetFood(data.food);
             creature.SetStamina(data.stamina);
 
-
-            // Команды прирученного
             creature.isFollowing = data.isFollowing;
             creature.isWandering = data.isWandering;
             creature.isMating = data.isMating;
@@ -246,7 +292,6 @@ namespace Assets.Scripts.Creatures.Taming
                 chestInv.Initialize(size, $"TamingCorpse_{data.instanceId}");
                 chestInv.Data.FromSerializable(data.inventoryData, itemDatabase.ItemLookup);
 
-                // === НОВОЕ: контекст ===
                 chestInv.Data.Context = new InventoryData.InventoryContext
                 {
                     creature = creature,
@@ -258,28 +303,19 @@ namespace Assets.Scripts.Creatures.Taming
                 };
 
                 if (creature.Interactable == null)
-                {
                     Debug.LogError("[SpawnFromData] creature.Interactable is null");
-
-                }
-                creature.Interactable.SetInventory(chestInv);
+                else
+                    creature.Interactable.SetInventory(chestInv);
             }
 
-            // Применяем состояние
+            // Применяем визуальное состояние
             if (data.knockedOut && !data.tamed)
-            {
-                // Нокаут: ragdoll, отключение AI
                 creature.KnockOutFromLoad();
-            }
             else if (data.tamed)
-            {
-                // Прирученный: стоит, AI отключён
                 creature.TamedFromLoad();
-            }
 
             _loadedCreatures[data.instanceId] = go;
         }
-
         // ==========================================
         // === УТИЛИТЫ ===
         // ==========================================

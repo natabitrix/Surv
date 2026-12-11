@@ -24,7 +24,7 @@ MonoBehaviour:
     maxFood: 100
     maxOxygen: 100
     maxWeight: 100
-    maxSpeed: 10
+    maxSpeed: 2
     maxDamage: 10
     maxTorpor: 100
   combatProps:
