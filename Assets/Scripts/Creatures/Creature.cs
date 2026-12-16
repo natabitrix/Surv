@@ -10,7 +10,7 @@ using Assets.Scripts.Corpses;
 using System.Collections;
 using Unity.Netcode;
 
-// === СОЗДАНИЕ СУЩЕСТВА ===
+// === СБОРКА ПРЕФАБА СУЩЕСТВА ===
 // 1. Импортировать модель с анимациями и материалами, создать Humanoid или Generic аватар из модели
 // 2. Перетащить модель на сцену, распаковать префаб модели
 // 3. На корень повесить компоненты Animator, NavMeshAgent, Creature
@@ -38,8 +38,9 @@ using Unity.Netcode;
 // 16. Добавить компонент на корень префаба NetworkObject
 // 17. Добавить компонент на корень префаба NetworkTransform: Authority Mode: Owner
 // 18. Добавить компонент на корень префаба RidingNetworkState
-// 19. Добавить префаб в список существ в CreatureSpawner
-// 20. Добавить префаб в список префабов в ассет Network/CreaturePrefabs
+// 19. Добавить компонент на корень префаба NetworkAnimator
+// 20. Добавить префаб в список существ в CreatureSpawner
+// 21. Добавить префаб в список префабов в ассет Network/CreaturePrefabs
 
 
 namespace Assets.Scripts.Creatures
@@ -51,6 +52,8 @@ namespace Assets.Scripts.Creatures
 
         [Tooltip("ID существа в базе (например, 'Robot_Mike')")]
         public string creatureId;
+
+        [SerializeField] private CreatureData _dataFileForQwickSearchInRedatcorOnly;
 
         [Header("Ownership")]
         [Tooltip("В нокауте — кто ведёт приручение. У прирученного — владелец. Пусто = ничей.")]
@@ -77,13 +80,6 @@ namespace Assets.Scripts.Creatures
         public float tamingProgress = 0f;
         public string TamingInstanceId { get; set; } = "";
 
-        // Команды прирученного
-        public bool isFollowing = false;
-        public bool isWandering = false;
-        public bool isMating = false;
-        public TamedBehavior tamedBehavior = TamedBehavior.Neutral;
-        public FollowDistance tamedFollowDistance = FollowDistance.Medium;
-
         [Header("Corpse Drag Target")]
         public Rigidbody CorpseDragRigidbody;
 
@@ -97,11 +93,48 @@ namespace Assets.Scripts.Creatures
         [Header("RagdollController Ragdoll Settings")]
         public RagdollSettings RagdollControllerRagdollSettings;
 
+
+        // Кэшированная ссылка на данные
+        private CreatureData _data;
+        public CreatureData Data => _data;
+
+        // Ленивая загрузка конфига
+        private CreatureGlobalConfig _config;
+        public CreatureGlobalConfig Config
+        {
+            get
+            {
+                if (_config == null && GameAssets.Instance != null)
+                {
+                    _config = GameAssets.Instance.CreatureGlobalConfig;
+                }
+                return _config;
+            }
+        }
+
+
         protected float health;
         protected float maxHealth;
         protected float stamina;
         protected float maxStamina;
         protected bool _isDead = false;
+
+
+        // Команды прирученного
+        // public bool isFollowing = false;
+        // public bool isWandering = false;
+        // public bool isMating = false;
+        // public TamedBehavior tamedBehavior = 0;
+        // public FollowDistance tamedFollowDistance = 0;
+        // public TamedBehavior DefaultTamedBehavior => Config.defaultTamedBehavior;
+        // public FollowDistance DefaultTamedFollowDistance => Config.defaultTamedFollowDistance;
+
+        protected bool isFollowing;
+        protected bool isWandering;
+        protected bool isMating;
+        protected TamedBehavior tamedBehavior;
+        protected FollowDistance followDistance;
+
         protected PlayerController playerController;
 
         // ИЗМЕНЕНО (Шаг 3.5b): ленивые ссылки — Creature.Awake не должен зависеть от LocalPlayer
@@ -145,6 +178,7 @@ namespace Assets.Scripts.Creatures
         public ParticleSystem DamageEffect => _data?.damageEffect;
 
         public System.Action<Creature> OnDeath;
+        public System.Action<Creature> OnTamed;
 
         public bool IsDead() => _isDead;
         public float GetHealth() => health;
@@ -154,13 +188,22 @@ namespace Assets.Scripts.Creatures
         public float GetFood() => food;
         public float GetMaxFood() => maxFood;
         public bool IsAlive() => !_isDead && health > 0;
+        public bool GetIsFollowing() => isFollowing;
+        public bool GetIsWandering() => isWandering;
+        public bool GetIsMating() => isMating;
+        public TamedBehavior GetTamedBehavior() => tamedBehavior;
+        public FollowDistance GetFollowDistance() => followDistance;
 
         public void SetHealth(float value) => health = Mathf.Clamp(value, 0f, maxHealth);
         public void SetFood(float value) => food = Mathf.Clamp(value, 0f, maxFood);
         public void SetStamina(float value) => stamina = Mathf.Clamp(value, 0f, maxStamina);
         public void ReduceHealth(float amount) => health -= amount;
-        public bool IsHealthBelowZero() => health <= 0;
 
+        public void SetFollowing(bool value) => isFollowing = value;
+        public void SetWandering(bool value) => isWandering = value;
+        public void SetMating(bool value) => isMating = value;
+        public void SetTamedBehavior(TamedBehavior value) => tamedBehavior = value;
+        public void SetFollowDistance(FollowDistance value) => followDistance = value;
         public void SetDead() { _isDead = true; knockedOut = false; health = 0; }
 
         public void Heal(float amount)
@@ -188,24 +231,10 @@ namespace Assets.Scripts.Creatures
             knockedOut = false;
             SetCreatureLayer();
             if (TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
-        }
 
-        // Кэшированная ссылка на данные
-        private CreatureData _data;
-        public CreatureData Data => _data;
-
-        // Ленивая загрузка конфига
-        private CreatureGlobalConfig _config;
-        public CreatureGlobalConfig Config
-        {
-            get
-            {
-                if (_config == null && GameAssets.Instance != null)
-                {
-                    _config = GameAssets.Instance.CreatureGlobalConfig;
-                }
-                return _config;
-            }
+            // Синхронизируем загруженное состояние по сети
+            if (_netState != null && _netState.IsSpawned)
+                _netState.InitializeFromCreature();
         }
 
         [Header("Components")]
@@ -219,6 +248,8 @@ namespace Assets.Scripts.Creatures
         private CreatureTamedAI _tamedAI;
         private CreatureRiding _riding;
         private CreatureInteractable _interactable;
+        private CreatureTargeting _targeting;
+        private CreatureNetworkState _netState;
 
         // === Статы (берутся из _data через свойства) ===
         public int Level => _data?.baseStats.level ?? 1;
@@ -254,16 +285,6 @@ namespace Assets.Scripts.Creatures
         private NavMeshAgent _agent;
         private Transform _playerTransform;
 
-        public void RequestDeath() => Die();
-        public void Die()
-        {
-            if (_death != null)
-            {
-                _audio?.PlayDeathSound();
-                _death.Die();
-            }
-        }
-
         public bool DieManually = false;
 
         // === Геттеры ===
@@ -277,6 +298,8 @@ namespace Assets.Scripts.Creatures
         public CreatureTamedAI TamedAI => _tamedAI;
         public CreatureRiding Riding => _riding;
         public CreatureInteractable Interactable => _interactable;
+        public CreatureTargeting Targeting => _targeting;
+        public CreatureNetworkState NetState => _netState;
         public NavMeshAgent Agent => _agent;
         public Transform PlayerTransform => _playerTransform;
         public CreatureBehaviorType BehaviorType => _data.behaviorType;
@@ -329,6 +352,8 @@ namespace Assets.Scripts.Creatures
             _tamedAI = gameObject.AddComponent<CreatureTamedAI>();
             _riding = gameObject.AddComponent<CreatureRiding>();
             _interactable = gameObject.AddComponent<CreatureInteractable>();
+            _targeting = gameObject.AddComponent<CreatureTargeting>();
+
             gameObject.AddComponent<RagdollController>();
             gameObject.AddComponent<HealthMaterialBlender>();
 
@@ -346,6 +371,9 @@ namespace Assets.Scripts.Creatures
             {
                 var ridingNetworState = GetComponent<CreatureRidingNetworkState>();
                 if (ridingNetworState != null) Destroy(ridingNetworState);
+
+                var netState = GetComponent<CreatureNetworkState>();
+                if (netState != null) Destroy(netState);
 
                 var netTransform = GetComponent<Unity.Netcode.Components.NetworkTransform>();
                 if (netTransform != null) Destroy(netTransform);
@@ -383,10 +411,13 @@ namespace Assets.Scripts.Creatures
             if (IsLocalLoadingScreenBlocking()) return;
             if (DieManually) Die();
 
-            // === Torpor: убывает всегда, даже в нокауте ===
-            if (torpor > 0f)
+            // Torpor уменьшается ТОЛЬКО на сервере (авторитетно).
+            // Клиент получает обновления через NetworkVariable (OnTorporChanged).
+            bool isServer = NetworkManager.Singleton == null || NetworkManager.Singleton.IsServer;
+            if (isServer && torpor > 0f)
             {
                 torpor = Mathf.Max(0f, torpor - Data.torporRecoveryRate * Time.deltaTime);
+                _netState?.SetTorpor(torpor);
             }
 
             // Food + Taming save — через CreatureTaming
@@ -410,11 +441,10 @@ namespace Assets.Scripts.Creatures
             // === Прирученное существо ===
             if (tamed)
             {
-                // === Верхом — AI не работает ===
                 if (_riding != null && _riding.IsRidden)
                 {
-                    // Ввод читает ТОЛЬКО тот клиент, чей игрок сидит в седле.
-                    // Остальные получают движение через NetworkTransform существа.
+                    // Ввод читает ТОЛЬКО владелец (тот, кто сидит в седле).
+                    // Так как мы передали владение клиенту при посадке, IsLocallyRidden == IsOwner.
                     if (_riding.IsLocallyRidden)
                     {
                         var pc = _riding.Rider;
@@ -423,6 +453,8 @@ namespace Assets.Scripts.Creatures
                         Vector2 look = blocked ? Vector2.zero : pc.LookInput;
                         bool sprint = blocked ? false : pc.SprintInput;
 
+                        // ПРЯМОЙ ВЫЗОВ. Никаких RPC.
+                        // Мы Owner, мы двигаем объект, NT синхронизирует.
                         _riding.TickRidden(move, look, sprint, false);
                     }
 
@@ -430,13 +462,29 @@ namespace Assets.Scripts.Creatures
                     return;
                 }
 
-                if (_tamedAI != null) _tamedAI.Tick();
+                // AI работает только если мы Owner (сервер или приручивший, но не всадник)
+                if (_tamedAI != null)
+                {
+                    var netObj = GetComponent<NetworkObject>();
+                    bool isOwner = netObj == null || netObj.IsOwner;
+
+                    if (isOwner)
+                        _tamedAI.Tick();
+                }
+
                 UpdateAnimation();
                 return;
             }
 
             // === Дикий AI — через CreatureWildAI ===
-            if (_wildAI != null) _wildAI.Tick();
+            if (_wildAI != null)
+            {
+                var netObj = GetComponent<NetworkObject>();
+                bool isOwner = netObj == null || netObj.IsOwner;
+
+                if (isOwner)
+                    _wildAI.Tick();
+            }
             UpdateAnimation();
 
 
@@ -532,12 +580,20 @@ namespace Assets.Scripts.Creatures
             _tamedAI?.Initialize(this);
             _riding?.Initialize(this);
             _interactable?.Initialize(this);
+            _targeting?.Initialize(this);
+
+            // Сетевое состояние: создаём или находим существующий компонент
+            if (_netState == null)
+            {
+                _netState = GetComponent<CreatureNetworkState>();
+                if (_netState == null && NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+                {
+                    _netState = gameObject.AddComponent<CreatureNetworkState>();
+                }
+            }
         }
 
-        // === ПРИРУЧЕНИЕ ===
-        public bool OnTamingFoodOffered(string playerId) => _taming != null && _taming.OnFoodOffered(playerId);
 
-        // Вместо простого _playerTransform = LocalPlayer.transform;
         private void UpdatePlayerTarget()
         {
             Transform closest = null;
@@ -597,12 +653,51 @@ namespace Assets.Scripts.Creatures
         // === УРОН ===
         // ==========================================
 
+        // public void TakeDamage(float damage, float torporAmount, PlayerInteraction pi, Collider hit,
+        //                        Vector3? point, CombatMember attacker, PlayerController attackerPlayer = null)
+        // {
+        //     if (_combat == null) return;
+        //     // TakeDamageServerOnly сам проверит, что мы сервер (или сингл).
+        //     _combat.TakeDamageServerOnly(damage, torporAmount, hit, point, attacker, attackerPlayer);
+        // }
+
+        /// <summary>
+        /// Точка входа урона. На сервере (и в сингле) — применяет урон локально.
+        /// На клиенте — отправляет RPC на сервер, локально НЕ применяет
+        /// (сервер вернёт обновлённый HP через NetworkVariable).
+        /// </summary>
         public void TakeDamage(float damage, float torporAmount, PlayerInteraction pi, Collider hit,
                                Vector3? point, CombatMember attacker, PlayerController attackerPlayer = null)
         {
             if (_combat == null) return;
-            _combat.TakeDamage(damage, torporAmount, pi, hit, point, attacker, attackerPlayer);
+
+            // Сеть: клиент не наносит урон — отправляет RPC.
+            // В синглплеере NetworkManager.Singleton == null -> идём локально.
+            bool isClientOnly = NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer;
+            if (isClientOnly)
+            {
+                Vector3 hitPoint = point ?? transform.position;
+                NetState.RequestTakeDamageServerRpc(damage, torporAmount, hitPoint);
+                return;
+            }
+
+            // Сервер / синглплеер
+            _combat.TakeDamageServerOnly(damage, torporAmount, hit, point, attacker, attackerPlayer);
         }
+
+        // ==========================================
+        // === СМЕРТЬ ===
+        // ==========================================
+
+        public void RequestDeath() => Die();
+
+        public void Die()
+        {
+            if (_death == null) return;
+            _death.Die();   // вся логика — в CreatureDeath, он сам проверит сервер
+        }
+
+
         // ==========================================
         // === НОКАУТ ===
         // ==========================================
@@ -615,6 +710,10 @@ namespace Assets.Scripts.Creatures
         public void KnockOutFromLoad()
         {
             if (_knockout != null) _knockout.KnockOutFromLoad();
+
+            // Синхронизируем загруженное состояние по сети
+            if (_netState != null && _netState.IsSpawned)
+                _netState.InitializeFromCreature();
         }
 
         public void RecoverFromKnockout()
@@ -625,7 +724,7 @@ namespace Assets.Scripts.Creatures
         // ==========================================
         // === ПРИРУЧЕНИЕ ===
         // ==========================================
-
+        public bool OnTamingFoodOffered(string playerId) => _taming != null && _taming.OnFoodOffered(playerId);
         public bool AddTamingProgress(float amount) => _taming != null && _taming.AddTamingProgress(amount);
         public void AddTorpor(float amount) => _taming?.AddTorpor(amount);
         public void AddFood(float amount) => _taming?.AddFood(amount);
@@ -636,11 +735,11 @@ namespace Assets.Scripts.Creatures
         // === КОМАНДЫ ===
         // ==========================================
 
-        public void SetTamedFollowing(bool value) => _commands?.SetTamedFollowing(value);
-        public void SetTamedWandering(bool value) => _commands?.SetTamedWandering(value);
-        public void SetTamedMating(bool value) => _commands?.SetTamedMating(value);
-        public void SetTamedBehavior(TamedBehavior value) => _commands?.SetTamedBehavior(value);
-        public void SetFollowDistance(FollowDistance value) => _commands?.SetFollowDistance(value);
+        // public void SetFollowing(bool value) => _commands?.SetFollowing(value);
+        // public void SetWandering(bool value) => _commands?.SetWandering(value);
+        // public void SetMating(bool value) => _commands?.SetMating(value);
+        // public void SetTamedBehavior(TamedBehavior value) => _commands?.SetTamedBehavior(value);
+        // public void SetFollowDistance(FollowDistance value) => _commands?.SetFollowDistance(value);
 
         public void ExecuteRadialAction(string actionId) => _commands?.ExecuteRadialAction(actionId);
         public string GetRadialRadioValue(string radioGroupId) => _commands?.GetRadialRadioValue(radioGroupId);
@@ -658,20 +757,47 @@ namespace Assets.Scripts.Creatures
         public void SoundOnDeath(AnimationEvent animEv) => _audio?.SoundOnDeath(animEv);
         public void SoundOnFootstep(AnimationEvent animEv) => _audio?.SoundOnFootstep(animEv);
 
+        // private float _nextAnimLog = 0f;
         private void UpdateAnimation()
         {
             if (animator == null) return;
             if (_combat != null && _combat.IsAttacking) return;
             if (_agent == null) return;
 
+            var netObj = GetComponent<NetworkObject>();
+            bool isOwner = netObj == null || netObj.IsOwner;
+
             float currentSpeed = _agent.velocity.magnitude;
-            
+            if (isOwner)
+            {
+                // Владелец: читаем скорость из локального агента (он авторитетен)
+                currentSpeed = _agent.velocity.magnitude;
+            }
+            else
+            {
+                // Клиент: НЕ читаем agent.velocity — он мусорный.
+                // NetworkAnimator синхронизирует параметры аниматора напрямую.
+                // Здесь ничего не делаем — анимация уже приходит по сети.
+                return;
+            }
+
             // ДОБАВЛЕНО: мёртвая зона для предотвращения ложной анимации
             // при микро-дрейфе NavMeshAgent на клиенте
             if (currentSpeed < 0.05f) currentSpeed = 0f;
 
             animator.SetFloat(animIDSpeed, currentSpeed);
             animator.SetBool(animIDIsMoving, currentSpeed > 0.1f);
+
+
+            // if (Time.time >= _nextAnimLog)
+            // {
+            //     _nextAnimLog = Time.time + 5f;
+            //     Debug.Log($"[UpdateAnimation] name={gameObject.name}, isOwner={netObj?.IsOwner}, " +
+            //               $"agentVel={currentSpeed:F3}, isMoving={animator.GetBool(animIDIsMoving)}, " +
+            //               $"isRidden={_riding?.IsRidden}, agentEnabled={_agent?.enabled}, " +
+            //               $"agentStopped={_agent?.isStopped}");
+            // }
+
         }
 
 

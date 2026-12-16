@@ -51,9 +51,9 @@ namespace Assets.Scripts.Player
         /// </summary>
         private void Awake()
         {
-            _playerController      = GetComponent<PlayerController>();
+            _playerController = GetComponent<PlayerController>();
             _playerNetworkTransform = GetComponent<NetworkTransform>();
-            _characterController   = GetComponent<CharacterController>();
+            _characterController = GetComponent<CharacterController>();
 
             if (_playerController == null)
                 Debug.LogError($"[PlayerRidingController] PlayerController is missing on {gameObject.name}!", this);
@@ -117,8 +117,13 @@ namespace Assets.Scripts.Player
             if (_characterController != null) _characterController.enabled = false;
 
             // Отключаем сетевую синхронизацию позиции (только у владельца!)
-            if (_playerNetworkTransform != null && IsOwner())
-                _playerNetworkTransform.enabled = false;
+            // if (_playerNetworkTransform != null && IsOwner())
+            // if (_playerNetworkTransform != null)
+            //     _playerNetworkTransform.enabled = false;
+
+            var playerNetObj = GetComponent<Unity.Netcode.NetworkObject>();
+            Debug.Log($"[Mount] player={gameObject.name}, isOwner={playerNetObj?.IsOwner}, " +
+                      $"ntEnabled={_playerNetworkTransform?.enabled}, ccEnabled={_characterController?.enabled}");
 
             if (_playerController != null)
             {
@@ -152,8 +157,9 @@ namespace Assets.Scripts.Player
             if (_characterController != null) _characterController.enabled = true;
 
             // Включаем сеть обратно (только у владельца!)
-            if (_playerNetworkTransform != null && IsOwner())
-                _playerNetworkTransform.enabled = true;
+            // if (_playerNetworkTransform != null && IsOwner())
+            // if (_playerNetworkTransform != null)
+            //     _playerNetworkTransform.enabled = true;
 
             if (_playerController != null)
             {
@@ -186,6 +192,7 @@ namespace Assets.Scripts.Player
         /// <summary>
         /// Жёсткая привязка трансформа игрока к точке седла.
         /// </summary>
+        private float _nextSnapLog = 0f;
         private void SnapToSeat()
         {
             if (_attachPointCache == null) return;
@@ -193,8 +200,20 @@ namespace Assets.Scripts.Player
             Vector3 targetPos = _attachPointCache.TransformPoint(_seatLocalOffset);
             Quaternion targetRot = _attachPointCache.rotation * Quaternion.Euler(_seatLocalEulerOffset);
 
-            transform.position = targetPos;
-            transform.rotation = targetRot;
+            transform.SetPositionAndRotation(targetPos, targetRot);
+
+            if (Time.time >= _nextSnapLog)
+            {
+                _nextSnapLog = Time.time + 2f;
+                var playerNetObj = GetComponent<Unity.Netcode.NetworkObject>();
+                // Debug.Log($"[SnapToSeat] player={gameObject.name}, isOwner={playerNetObj?.IsOwner}, " +
+                //           $"ntEnabled={_playerNetworkTransform?.enabled}, ccEnabled={_characterController?.enabled}, " +
+                //           $"delta={Vector3.Distance(transform.position, targetPos):F4}");
+
+                // float delta = Vector3.Distance(transform.position, targetPos);
+                // Debug.Log($"[SnapToSeat] delta={delta:F4}, ntEnabled={_playerNetworkTransform?.enabled}, " +
+                //           $"ccEnabled={_characterController?.enabled}");
+            }
 
             if (_compensateParentScale)
             {
@@ -235,8 +254,9 @@ namespace Assets.Scripts.Player
 
             // Возвращаем физику и сеть
             if (_characterController != null) _characterController.enabled = true;
-            if (_playerNetworkTransform != null && IsOwner())
-                _playerNetworkTransform.enabled = true;
+
+            // if (_playerNetworkTransform != null)
+            //     _playerNetworkTransform.enabled = true;
 
             if (_playerController != null)
                 _playerController.SetMounted(false);

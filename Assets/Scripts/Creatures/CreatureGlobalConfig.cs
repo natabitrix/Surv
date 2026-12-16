@@ -1,5 +1,6 @@
 using UnityEngine;
 using Assets.Scripts.Items;
+using Assets.Scripts.Creatures.Taming;
 
 namespace Assets.Scripts.Creatures
 {
@@ -30,5 +31,12 @@ namespace Assets.Scripts.Creatures
         public float tamedFleeMaxThreatDistance = 30f;
         public float tamedNeutralChaseRadius = 20f;
         public float tamedAttackOwnerRadius = 30f;
+        
+        public bool defaultFollowing = false;
+        public bool defaultWandering = false;
+        public bool defaultMating = false;
+        public TamedBehavior defaultTamedBehavior = TamedBehavior.Passive;
+        public FollowDistance defaultTamedFollowDistance = FollowDistance.Medium;
+
     }
 }

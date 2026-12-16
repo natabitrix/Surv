@@ -100,8 +100,8 @@ namespace Assets.Scripts.UI
                     _behaviorText.text = $"Поведение: {_target.GetBehaviorText()}";
 
                     string state;
-                    if (_target.isFollowing) state = "Следует";
-                    else if (_target.isWandering) state = "Гуляет";
+                    if (_target.GetIsFollowing()) state = "Следует";
+                    else if (_target.GetIsWandering()) state = "Гуляет";
                     else state = "Стоит";
 
                     _behaviorText.text += $". {state}";

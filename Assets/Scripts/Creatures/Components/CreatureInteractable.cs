@@ -4,6 +4,7 @@ using Assets.Scripts.Interactables;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Audio;
 using Assets.Scripts.Player;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -51,11 +52,46 @@ namespace Assets.Scripts.Creatures.Components
 
         public InteractType GetInteractType()
         {
-            // Если приручен или нокаутнут (для КО-приручения) — открываем инвентарь (F)
-            if (_creature.tamed || (_creature.TamableKO && _creature.knockedOut))
+
+            // Прирученное: инвентарь (F) — только владелец или его трайб.
+            if (_creature.tamed)
+                return CanLocalPlayerAccessTamed() ? InteractType.OpenTargetInventory : InteractType.None;
+
+            // Нокаутнутое (КО-приручение): открываем инвентарь (F) любому — чтобы можно было кормить.
+            if (_creature.TamableKO && _creature.knockedOut)
                 return InteractType.OpenTargetInventory;
 
             return InteractType.None;
+        }
+
+        /// <summary>
+        /// Доступ к прирученному существу: владелец или член его трайба.
+        /// Трайбы пока не реализованы — сравниваем только ownerPlayerId.
+        /// </summary>
+        private bool CanLocalPlayerAccessTamed()
+        {
+            var lp = PlayerController.LocalPlayer;
+            if (lp == null) {
+                
+                Debug.LogWarning($"[CanLocalPlayerAccessTamed] PlayerController.LocalPlayer is null");
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(_creature.ownerPlayerId)) {
+                
+                Debug.LogWarning($"[CanLocalPlayerAccessTamed] _creature.ownerPlayerId is null");
+                return false;
+            }
+
+            // Владелец
+            if (lp.PlayerId != _creature.ownerPlayerId) 
+                Debug.LogWarning($"[CanLocalPlayerAccessTamed] PlayerController.LocalPlayer.PlayerId != _creature.ownerPlayerId");
+
+            if (lp.PlayerId == _creature.ownerPlayerId) return true;
+
+            // Трайб (когда появится) — сравнение ownerTribeId с трайбом игрока.
+            // Пока трайбов нет — только владелец.
+            return false;
         }
 
         public InteractType GetInteractType2()
@@ -128,6 +164,12 @@ namespace Assets.Scripts.Creatures.Components
         private void SetExplicitActorOnContext()
         {
             if (_inventory?.Data?.Context == null) return;
+
+            // На сервере LocalPlayer = хост (или null). explicitActorId должен
+            // устанавливаться из RPC (senderPlayer.PlayerId), а не из LocalPlayer.
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
+                return;
+
             var lp = PlayerController.LocalPlayer;
             _inventory.Data.Context.explicitActorId = lp != null ? lp.PlayerId : null;
         }

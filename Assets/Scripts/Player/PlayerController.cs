@@ -18,6 +18,9 @@ namespace Assets.Scripts.Player
     {
         public PlayerMovementSettings settings; // в инспекторе назначите
 
+        public string DisplayName;
+        public void SetDisplayName(string displayName) => DisplayName = displayName;
+
         [Tooltip("Для фиксации положения камеры по всем осям")]
         public bool LockCamera = false;
         [Tooltip("Для фиксации положения камеры по всем осям")]
@@ -107,6 +110,72 @@ namespace Assets.Scripts.Player
 
         [SerializeField] private string _playerId = "player_001";
         public string PlayerId => _playerId;
+
+        // === Память об атакующем (для питомцев AttackOwnerTarget) ===
+        private Creature _lastAttacker;
+        private float _lastAttackedTime = -999f;
+        private const float ATTACKER_MEMORY_DURATION = 15f;
+
+        // === Цель, которую атакует игрок (для питомцев AttackOwnerTarget) ===
+        private Creature _currentCombatTarget;
+        private float _currentCombatTargetTime = -999f;
+        private const float COMBAT_TARGET_MEMORY_DURATION = 10f;
+
+        /// <summary>Последнее существо, атаковавшее игрока (с таймаутом памяти). null — если нет.</summary>
+        public Creature GetLastAttacker()
+        {
+            if (_lastAttacker == null) return null;
+            if (Time.time - _lastAttackedTime > ATTACKER_MEMORY_DURATION) return null;
+            return _lastAttacker;
+        }
+
+        /// <summary>Запоминает существо, атаковавшее игрока. Вызывается из PlayerSurvivalSystem.TakeDamage.</summary>
+        public void NotifyAttackedBy(Creature attacker)
+        {
+            if (attacker == null) return;
+            _lastAttacker = attacker;
+            _lastAttackedTime = Time.time;
+        }
+
+        /// <summary>
+        /// Текущая цель, которую атакует игрок (с таймаутом памяти).
+        /// null — если игрок давно никого не бил или цель мертва.
+        /// Мёртвая цель сбрасывается автоматически: при респавне игрок снова станет
+        /// валидной целью только после нового удара.
+        /// </summary>
+        public Creature GetCurrentCombatTarget()
+        {
+            if (_currentCombatTarget == null) return null;
+
+            // Цель умерла — сбрасываем, чтобы не «залипала»
+            if (!_currentCombatTarget.IsAlive())
+            {
+                _currentCombatTarget = null;
+                return null;
+            }
+
+            if (Time.time - _currentCombatTargetTime > COMBAT_TARGET_MEMORY_DURATION) return null;
+            return _currentCombatTarget;
+        }
+
+        /// <summary>
+        /// Запоминает существо, которое игрок атаковал.
+        /// Мёртвую цель не записывает (защита от гонки: цель умерла, пока шёл удар).
+        /// Вызывается из PlayerInteraction.OnAttackInteractFinished.
+        /// </summary>
+        public void NotifyAttackedTarget(Creature target)
+        {
+            if (target == null || !target.IsAlive()) return;
+            _currentCombatTarget = target;
+            _currentCombatTargetTime = Time.time;
+        }
+
+        /// <summary>Сбрасывает текущую цель атаки (например, при смерти игрока).</summary>
+        public void ClearCurrentCombatTarget()
+        {
+            _currentCombatTarget = null;
+            _currentCombatTargetTime = -999f;
+        }
 
         private void Awake()
         {
@@ -451,9 +520,6 @@ namespace Assets.Scripts.Player
                 var item = _equipment.GetCurrentItem();
                 if (item != null)
                 {
-                    // Предполагаем, что в классе Item есть поле damage.
-                    // Если нет, добавьте public float damage; в класс Item.
-                    // Для примера используем заглушку или реальное поле:
                     float damage = item.damage > 0 ? item.damage : 10f;
                     // Debug.Log($"[PlayerController] Урон от экипированного предмета ({item.itemName}): {damage}");
                     return damage;
@@ -970,55 +1036,12 @@ namespace Assets.Scripts.Player
 
         private void CameraRotation()
         {
-            // Не вращать камеру, если позиция заблокирована
-            if (!Application.isFocused || LockCamera || _isInSelfieMode) return;
-            // Не вращать камеру если вращаем фундамент
+            if (!Application.isFocused || LockCamera) return;
             if (_buildMode != null && _buildMode.IsActive() && _buildMode.IsRotatingPreview()) return;
-            // Не вращать камеру пока загрузочный экран
             if (LoadingScreenManager.Instance != null && LoadingScreenManager.Instance.IsLoading) return;
-            // Не вращать камеру при Selfie — этим занимается SelfieCameraOrbit
             if (_cameraManager != null && _cameraManager.IsSelfie) return;
 
-
-            // Поворачиваем тело на _cinemachineTargetYaw (на лестнице тело не поворачиваем)
-            // Верхом тело игрока тоже не поворачиваем — оно в седле.
-            if (!_onLadder && !IsMounted)
-            {
-                transform.rotation = Quaternion.Euler(0.0f, _cinemachineTargetYaw, 0.0f);
-            }
-
-            // Позиция цели камеры = глаза
-            CinemachineCameraTarget.transform.position = EyeCenterForCamera.position;
-
-            if (IsMounted)
-            {
-                if (_input.look.sqrMagnitude >= _threshold)
-                {
-                    float deltaTimeMultiplier = IsCurrentDeviceMouse ? 1.0f : Time.deltaTime;
-                    _cinemachineTargetYaw += _input.look.x * deltaTimeMultiplier;
-                    _cinemachineTargetPitch += _input.look.y * deltaTimeMultiplier;
-                }
-                _input.look = Vector2.zero;
-
-                _cinemachineTargetYaw = PlayerUtils.ClampAngle(_cinemachineTargetYaw, float.MinValue, float.MaxValue);
-                _cinemachineTargetPitch = PlayerUtils.ClampAngle(_cinemachineTargetPitch, settings.BottomClamp, settings.TopClamp);
-
-                CinemachineCameraTarget.transform.rotation = Quaternion.Euler(
-                    _cinemachineTargetPitch + settings.CameraAngleOverride,
-                    _cinemachineTargetYaw,
-                    0.0f
-                );
-                return;
-            }
-
-            // Камера должна следовать глазам, но не должна применяться анимация персонажа к камере, 
-            // поэтому прикрепим ее к EyeCenterForCamera, которую установим посредине глаз
-            CinemachineCameraTarget.transform.position = new Vector3(
-                EyeCenterForCamera.position.x,
-                EyeCenterForCamera.position.y,
-                EyeCenterForCamera.position.z
-            );
-
+            // 1. Считываем ввод и обновляем углы
             if (_input.look.sqrMagnitude >= _threshold)
             {
                 float deltaTimeMultiplier = IsCurrentDeviceMouse ? 1.0f : Time.deltaTime;
@@ -1026,12 +1049,11 @@ namespace Assets.Scripts.Player
                 _cinemachineTargetPitch += _input.look.y * deltaTimeMultiplier;
             }
 
-            _input.look = Vector2.zero;
+            _input.look = Vector2.zero; // Оставьте, только если это нужно для вашей системы ввода
 
-            _cinemachineTargetYaw = PlayerUtils.ClampAngle(_cinemachineTargetYaw, float.MinValue, float.MaxValue);
             _cinemachineTargetPitch = PlayerUtils.ClampAngle(_cinemachineTargetPitch, settings.BottomClamp, settings.TopClamp);
 
-            // Ограничение поворота камеры на лестнице
+            // 2. Ограничиваем угол на лестнице
             if (_onLadder)
             {
                 float bodyYaw = transform.eulerAngles.y;
@@ -1040,19 +1062,23 @@ namespace Assets.Scripts.Player
                 _cinemachineTargetYaw = bodyYaw + delta;
             }
 
-            // Поворачиваем тело на _cinemachineTargetYaw (на лестнице тело не поворачиваем)
-            if (!_onLadder)
+            // 3. Поворачиваем тело (один раз!)
+            if (!_onLadder && !IsMounted)
             {
                 transform.rotation = Quaternion.Euler(0.0f, _cinemachineTargetYaw, 0.0f);
             }
+            if (IsMounted && _ridingController.CurrentMount != null)
+            {
+                _ridingController.CurrentMount.transform.rotation = Quaternion.Euler(0.0f, _cinemachineTargetYaw, 0.0f);
+            }
 
-            // Камера всегда поворачивается на _cinemachineTargetYaw (теперь уже ограниченный!)
+            // 4. Обновляем позицию и поворот цели камеры ПОСЛЕ поворота тела
+            CinemachineCameraTarget.transform.position = EyeCenterForCamera.position;
             CinemachineCameraTarget.transform.rotation = Quaternion.Euler(
                 _cinemachineTargetPitch + settings.CameraAngleOverride,
                 _cinemachineTargetYaw,
                 0.0f
             );
-
         }
 
         private void HeadRotation()
@@ -1230,7 +1256,7 @@ namespace Assets.Scripts.Player
             if (LocalPlayer == this)
             {
                 LocalPlayer = null;
-                Debug.Log("[PlayerController] LocalPlayer сброшен (свой игрок уничтожен).");
+                Debug.Log("[PlayerController] LocalPlayer сброшен (свой игрок уничтожен/покинул сервер).");
             }
 
             if (_progress != null)

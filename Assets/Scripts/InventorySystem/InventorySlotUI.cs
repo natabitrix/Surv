@@ -11,6 +11,8 @@ using System.Collections;
 using Assets.Scripts.Items;
 using Assets.Scripts.Crafting;
 using Assets.Scripts.UI.Notifications;
+using Assets.Scripts.Creatures.Components;
+using Assets.Scripts.Creatures;
 
 
 namespace Assets.Scripts.InventorySystem
@@ -20,7 +22,6 @@ namespace Assets.Scripts.InventorySystem
         Inventory,
         Hotbar,
         Chest,
-
     }
 
     public class InventorySlotUI : MonoBehaviour,
@@ -77,12 +78,6 @@ namespace Assets.Scripts.InventorySystem
             hotbarUI = null;
             chestUI = null;
             _inventoryManager = ui.InventoryManager;
-            // if (_inventoryManager != null)
-            // {
-            //     _inputHandler = _inventoryManager.InputHandler;
-            //     _itemUsageRouter = _inventoryManager.ItemUsageRouter;
-            //     _progress = _inventoryManager.Progress;
-            // }
             var localPlayer = PlayerController.LocalPlayer;
             if (localPlayer == null)
                 Debug.LogError("[InventorySlotUI.Setup] Не удалось получить PlayerController!");
@@ -103,12 +98,6 @@ namespace Assets.Scripts.InventorySystem
             inventoryUI = null;
             chestUI = null;
             _inventoryManager = ui.InventoryManager;
-            // if (_inventoryManager != null)
-            // {
-            //     _inputHandler = _inventoryManager.InputHandler;
-            //     _itemUsageRouter = _inventoryManager.ItemUsageRouter;
-            //     _progress = _inventoryManager.Progress;
-            // }
             var localPlayer = PlayerController.LocalPlayer;
             if (localPlayer == null)
                 Debug.LogError("[InventorySlotUI.SetupHotbar] Не удалось получить PlayerController!");
@@ -129,12 +118,6 @@ namespace Assets.Scripts.InventorySystem
             inventoryUI = null;
             hotbarUI = null;
             _inventoryManager = ui.InventoryManager;
-            // if (_inventoryManager != null)
-            // {
-            //     _inputHandler = _inventoryManager.InputHandler;
-            //     _itemUsageRouter = _inventoryManager.ItemUsageRouter;
-            //     _progress = _inventoryManager.Progress;
-            // }
             var localPlayer = PlayerController.LocalPlayer;
             if (localPlayer == null)
                 Debug.LogError("[InventorySlotUI.SetupChest] Не удалось получить PlayerController!");
@@ -175,35 +158,9 @@ namespace Assets.Scripts.InventorySystem
             RefreshAllUIs();
         }
 
-        private void EnsureReferences()
-        {
-            // if (_inventoryManager == null)
-            // {
-            //     if (inventoryUI != null) _inventoryManager = inventoryUI.InventoryManager;
-            //     if (_inventoryManager == null && hotbarUI != null) _inventoryManager = hotbarUI.InventoryManager;
-            //     if (_inventoryManager == null && chestUI != null) _inventoryManager = chestUI.InventoryManager;
-
-            //     if (_inventoryManager == null)
-            //     {
-            //         var lp = PlayerController.LocalPlayer;
-            //         if (lp != null) _inventoryManager = lp.GetComponent<InventoryManager>();
-            //     }
-            // }
-
-            // if (_inventoryManager != null)
-            // {
-            //     // Благодаря ленивым геттерам эти вызовы всегда актуальны
-            //     if (_inputHandler == null) _inputHandler = _inventoryManager.InputHandler;
-            //     if (_itemUsageRouter == null) _itemUsageRouter = _inventoryManager.ItemUsageRouter;
-            //     if (_progress == null) _progress = _inventoryManager.Progress;
-            // }
-        }
-
         // Получаем слот безопасно
         public InventorySlot GetSlot()
         {
-            EnsureReferences();
-
             if (_progress == null)
             {
                 Debug.LogError("PlayerProgress is null");
@@ -245,8 +202,6 @@ namespace Assets.Scripts.InventorySystem
 
         public void SetSlot(InventorySlot slot)
         {
-            EnsureReferences();
-
             if (this == null || gameObject == null || icon == null)
                 return;
 
@@ -350,8 +305,6 @@ namespace Assets.Scripts.InventorySystem
 
         public void OnBeginDrag(PointerEventData eventData)
         {
-            EnsureReferences();
-
             var slot = GetSlot();
             if (slot == null || slot.IsEmpty) return;
 
@@ -494,13 +447,42 @@ namespace Assets.Scripts.InventorySystem
 
         public void OnDrop(PointerEventData eventData)
         {
-            EnsureReferences();
-
             if (DragContext.draggedItem == null || DragContext.draggedCount <= 0)
             {
                 CleanupDragContext();
                 RefreshAllUIs();
                 return;
+            }
+
+            // === ВРЕМЕННЫЙ ПЕРЕХВАТ КОРМЛЕНИЯ (до синхронизации инвентаря через NetworkList) ===
+            // Клиент тащит еду в слот нокаутнутого существа → RPC на сервер.
+            // Локально не кладём (инвентарь существа на клиенте не синхронизирован).
+            // TODO: заменить на NetworkList (синхронизация ChestInventory) — тогда
+            //       дроп будет работать локально, а сервер увидит через репликацию.
+            if (IsChestSlot && chestUI?.SourceInteractable is CreatureInteractable cInteractable)
+            {
+                var creature = cInteractable.Creature;
+                if (creature != null && creature.knockedOut && !creature.tamed)
+                {
+                    if (IsTamingFoodForCreature(creature, DragContext.draggedItem))
+                    {
+                        var netState = creature.NetState;
+                        if (netState != null)
+                        {
+                            netState.RequestFeedCreatureServerRpc(DragContext.draggedItem.Id, DragContext.draggedCount);
+                        }
+
+                        if (dragIcon != null)
+                        {
+                            Destroy(dragIcon);
+                            dragIcon = null;
+                        }
+
+                        CleanupDragContext();
+                        RefreshAllUIs();
+                        return;
+                    }
+                }
             }
 
             bool success = false;
@@ -730,7 +712,7 @@ namespace Assets.Scripts.InventorySystem
 
         public void OnPointerEnter(PointerEventData eventData)
         {
-            EnsureReferences();
+
 
             if (_inventoryManager == null)
             {
@@ -755,7 +737,7 @@ namespace Assets.Scripts.InventorySystem
 
         public void OnPointerClick(PointerEventData eventData)
         {
-            EnsureReferences();
+
 
             if (eventData.button == PointerEventData.InputButton.Right)
             {
@@ -770,7 +752,7 @@ namespace Assets.Scripts.InventorySystem
 
         void ShowContextMenu(Vector2 clickPosition)
         {
-            EnsureReferences();
+
             var slot = GetSlot();
             if (slot?.IsEmpty == false)
             {
@@ -861,7 +843,24 @@ namespace Assets.Scripts.InventorySystem
         }
 
 
+        /// <summary>Является ли предмет едой для приручения этого существа.</summary>
+        private static bool IsTamingFoodForCreature(Creature creature, Item item)
+        {
+            if (creature?.Data?.tamingFoodPreferences == null || item == null) return false;
+            var prefs = creature.Data.tamingFoodPreferences;
+            for (int i = 0; i < prefs.Length; i++)
+                if (prefs[i].food == item) return true;
+            return false;
+        }
 
+        private void OnDisable()
+        {
+            if (dragIcon != null)
+            {
+                Destroy(dragIcon);
+                dragIcon = null;
+            }
+        }
 
     }
 }

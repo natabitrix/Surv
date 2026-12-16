@@ -470,6 +470,7 @@ namespace Assets.Scripts.Player
 
         private void HandleTargetInventory()
         {
+            Debug.Log($"HandleTargetInventory0");
             if (!_isActive) return;
 
             if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
@@ -478,17 +479,10 @@ namespace Assets.Scripts.Player
                 return;
             }
 
+Debug.Log($"HandleTargetInventory1: {_allTargets}");
             // Верхом — F открывает инвентарь оседланного существа без анимации
             if (_playerController != null && _playerController.IsMounted)
             {
-                // ПРАВКА (Пункт 11b-7): окно открыто -> F закрывает БЕЗ поиска цели
-                // и БЕЗ анимации открытия. Раньше триггер OpenInventory играл и на закрытии.
-                // if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
-                // {
-                //     ChestUIManager.Instance?.Close();
-                //     return;
-                // }
-
                 var mount = _playerController.RidingController?.CurrentMount;
                 if (mount == null) return;
 
@@ -532,7 +526,7 @@ namespace Assets.Scripts.Player
             // IInteractable target = specificTarget ?? (_allTargets.Count > 0 ? _allTargets[0] : null);
             IInteractable target = specificTarget ?? PickPrimaryInteractTarget();
 
-            if (target == null) { Debug.Log("[OnInteractFinished] target == null"); return; }
+            // if (target == null) { Debug.Log("[OnInteractFinished] target == null"); return; }
 
             // Debug.Log($"[OnInteractFinished] target={target.GetType().Name}, " +
             //           $"mb.enabled={(target is MonoBehaviour m ? m.enabled : true)}, " +
@@ -598,16 +592,21 @@ namespace Assets.Scripts.Player
             _pendingInteractionTarget = null;
             // if (target == null) return;
 
+            Debug.Log($"target: {target}");
+
             if (target == null && _allTargets.Count > 0)
             {
                 foreach (var t in _allTargets)
                 {
+                    Debug.Log($"t: {t}");
+
                     if (t is MonoBehaviour mb && !mb.enabled) continue;
 
                     if (t.GetInteractType() == InteractType.OpenTargetInventory ||
                         t.GetInteractType2() == InteractType.OpenTargetInventory)
                     {
                         target = t;
+                        Debug.Log($"GetInteractType(): {t.GetInteractType()}");
                         break;
                     }
                 }
@@ -628,15 +627,6 @@ namespace Assets.Scripts.Player
                 ChestUIManager.Instance?.Close();
                 return;
             }
-
-            //удалить: if (target.HasInventory() && _panelsUIController != null && _panelsUIController.IsInventoryOpened())
-            //удалить: {
-            //удалить:     _panelsUIController.CloseAllPanels();
-            //удалить:     if (target is ChestController chest) chest.Close();
-            //удалить:     if (target is Corpse corpse) corpse.CloseInventory();
-            //удалить:     return;
-            //удалить: }
-
             // ВЕТКА ОТКРЫТИЯ
             var context = new InteractContext
             {
@@ -647,10 +637,6 @@ namespace Assets.Scripts.Player
             };
 
             target.Interact(context);
-
-            //удалить: if (target.HasInventory() && _panelsUIController != null)
-            //удалить:     _panelsUIController.OpenOtherInventory();
-            // OpenOtherInventory вызывает ChestUIManager.Open — дубль давал второй вызов.
 
         }
 
@@ -957,7 +943,8 @@ namespace Assets.Scripts.Player
                 if (_hitCreature.IsAlive())
                 {
                     float damage = _playerController.GetAttackDamage();
-                    _hitCreature.TakeDamage(damage, 0f, this, null, null, CombatMember.Player);
+                    _hitCreature.TakeDamage(damage, 0f, this, null, null, CombatMember.Player, _playerController);
+                    _playerController.NotifyAttackedTarget(_hitCreature);
                 }
 
                 var provider = _hitCreature.GetComponent<IImpactSoundProvider>();

@@ -664,10 +664,10 @@ namespace Assets.Scripts.InventorySystem
         }
 
         /// <summary>Устанавливает имя игрока в своей центральной панели.</summary>
-        public void SetPlayerInventoryTitle(string playerName)
+        public void SetPlayerInventoryTitle(string playerName, string playerId)
         {
-            if (playerNameText != null)
-                playerNameText.text = playerName;
+            if (playerNameText != null) playerNameText.text = playerName;
+            if (playerCenterInfo != null) playerCenterInfo.text = playerId; // временно
         }
 
         private void OnDestroy()

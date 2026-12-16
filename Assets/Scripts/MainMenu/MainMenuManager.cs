@@ -160,7 +160,7 @@ namespace Assets.Scripts.MainMenu
             if (GameAssets.Instance != null && GameAssets.Instance.GameSettings != null)
             {
                 GameAssets.Instance.GameSettings.isMultiplayer = true;
-                Debug.Log("[MainMenu] Режим: Мультиплеер (isMultiplayer = true)");
+                // Debug.Log("[MainMenu] Режим: Мультиплеер (isMultiplayer = true)");
             }
 
             PlayerPrefs.SetInt("GameMode", 1);
@@ -177,7 +177,7 @@ namespace Assets.Scripts.MainMenu
             if (GameAssets.Instance != null && GameAssets.Instance.GameSettings != null)
             {
                 GameAssets.Instance.GameSettings.isMultiplayer = true;
-                Debug.Log("[MainMenu] Режим: Мультиплеер (isMultiplayer = true)");
+                // Debug.Log("[MainMenu] Режим: Мультиплеер (isMultiplayer = true)");
             }
 
             PlayerPrefs.SetInt("GameMode", 1);

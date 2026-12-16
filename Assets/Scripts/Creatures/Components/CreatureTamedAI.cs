@@ -1,12 +1,13 @@
 // Assets/Scripts/Creatures/Components/CreatureTamedAI.cs
 using Assets.Scripts.Creatures.Taming;
+using Assets.Scripts.Player;
 using UnityEngine;
 using UnityEngine.AI;
 
 namespace Assets.Scripts.Creatures.Components
 {
     /// <summary>
-    /// Прирученый AI существа: Wander, Chase, Attack.
+    /// Прирученный AI существа: Wander, Chase, Attack.
     /// Работает, только если существо приручено и не в нокауте.
     /// </summary>
     public class CreatureTamedAI : MonoBehaviour
@@ -16,7 +17,7 @@ namespace Assets.Scripts.Creatures.Components
         private float _nextWanderTime = 0f;
         private bool _isWandering = false;
 
-        // === AI прирученного ===
+        // === Константы следования ===
         private const float FOLLOW_DIST_LOWEST = 1.5f;
         private const float FOLLOW_DIST_LOW = 2.5f;
         private const float FOLLOW_DIST_MEDIUM = 3.5f;
@@ -45,17 +46,15 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature == null) return;
             if (_creature.Agent == null) return;
 
-            // Если существо оседлано, AI не должен ничего делать
+            // Верхом — AI не работает
             if (_creature.Riding != null && _creature.Riding.IsRidden)
             {
-                // На всякий случай убеждаемся, что агент стоит
                 if (_creature.Agent.isOnNavMesh && !_creature.Agent.isStopped)
                     _creature.Agent.isStopped = true;
                 return;
             }
 
             HandleTamedState();
-
         }
 
         private void LateUpdate()
@@ -68,75 +67,243 @@ namespace Assets.Scripts.Creatures.Components
             }
         }
 
-
         // ==========================================
         // === AI ПРИРУЧЕННОГО ===
         // ==========================================
 
         private void HandleTamedState()
         {
-
             var agent = _creature.Agent;
-            if (agent == null) return;
-            if (!agent.enabled) return;
-            if (!agent.isOnNavMesh) return;
+            if (agent == null || !agent.enabled || !agent.isOnNavMesh) return;
 
-            var tamedBehavior = _creature.tamedBehavior;
+            var tamedBehavior = _creature.GetTamedBehavior();
 
-            // === 1. Flee ===
-            if (tamedBehavior == TamedBehavior.Flee)
+            switch (tamedBehavior)
             {
-                if (HandleFlee()) return;
+                case TamedBehavior.Passive:
+                    // Ничего не делает, даже если атакуют
+                    break;
+
+                case TamedBehavior.Flee:
+                    if (HandleFlee()) return;
+                    break;
+
+                case TamedBehavior.Neutral:
+                    if (HandleNeutral()) return;
+                    break;
+
+                case TamedBehavior.AttackOwnerTarget:
+                    if (HandleAttackOwnerTarget()) return;
+                    break;
+
+                case TamedBehavior.Aggressive:
+                    if (HandleAggressive()) return;
+                    break;
             }
 
-            // === 2. Neutral ===
-            if (tamedBehavior == TamedBehavior.Neutral)
-            {
-                if (HandleNeutral()) return;
-            }
-
-            // === 3. AttackOwnerTarget ===
-            if (tamedBehavior == TamedBehavior.AttackOwnerTarget)
-            {
-                if (HandleAttackOwnerTarget()) return;
-            }
-
-            // === 4. Aggressive ===
-            if (tamedBehavior == TamedBehavior.Aggressive)
-            {
-                var combat = _creature.Combat;
-                if (combat == null) return;
-
-                combat.UpdateCurrentEnemy();
-
-                if (combat.CurrentEnemy != null)
-                {
-                    combat.ChaseAndAttack(combat.CurrentEnemy.transform);
-                    return;
-                }
-            }
-            else
-            {
-                if (_creature.Combat != null)
-                    _creature.Combat.ClearTargets();
-            }
-
-            // === 5. Follow ===
-            if (_creature.isFollowing && _creature.PlayerTransform != null)
+            // === Follow / Wander / Idle ===
+            if (_creature.GetIsFollowing() && _creature.PlayerTransform != null)
             {
                 FollowOwner();
                 return;
             }
 
-            // === 6. Wander ===
-            if (_creature.isWandering)
+            if (_creature.GetIsMating())
             {
                 WanderTamed();
                 return;
             }
 
-            // === 7. Idle ===
             IdleTamed();
+        }
+
+        // ==========================================
+        // === ПОВЕДЕНИЯ ===
+        // ==========================================
+
+        /// <summary>
+        /// Flee: бежать от обидчика (существа или чужого игрока).
+        /// От СВОЕГО хозяина не убегает никогда — хозяин всегда «свой».
+        /// </summary>
+        private bool HandleFlee()
+        {
+            var combat = _creature.Combat;
+            if (combat == null) return false;
+
+            Transform threatTransform = ResolveThreatTransform(combat, ignoreOwner: true);
+            if (threatTransform == null)
+            {
+                combat.ClearLastAttacker();
+                combat.ClearLastAttackingPlayer();
+                return false;
+            }
+
+            float threatDist = Vector3.Distance(transform.position, threatTransform.position);
+            if (threatDist > _creature.TamedFleeMaxThreatDistance)
+            {
+                combat.ClearLastAttacker();
+                combat.ClearLastAttackingPlayer();
+                return false;
+            }
+
+            combat.FleeFrom(threatTransform, _creature.TamedSprintSpeed, _creature.TamedFleeDistance);
+            return true;
+        }
+
+        /// <summary>
+        /// Neutral: атаковать обидчика (существо или чужого игрока).
+        /// На СВОЕГО хозяина не реагирует — хозяин всегда «свой».
+        /// </summary>
+        private bool HandleNeutral()
+        {
+            var combat = _creature.Combat;
+            if (combat == null) return false;
+
+            var targetResult = ResolveThreatTargetResult(combat, ignoreOwner: true);
+            if (!targetResult.HasValue)
+            {
+                combat.ClearLastAttacker();
+                combat.ClearLastAttackingPlayer();
+                return false;
+            }
+
+            var tr = targetResult.Value;
+            float threatDist = Vector3.Distance(transform.position, tr.Transform.position);
+            if (threatDist > _creature.TamedNeutralChaseRadius)
+            {
+                combat.ClearLastAttacker();
+                combat.ClearLastAttackingPlayer();
+                return false;
+            }
+
+            combat.SetCurrentTarget(tr);
+            combat.ChaseAndAttack(tr.Transform);
+            return true;
+        }
+
+        /// <summary>
+        /// AttackOwnerTarget: защищать хозяина (атаковать его врагов) и помогать атаковать.
+        /// Работает, только если хозяин в радиусе ownerProtectRadius.
+        /// </summary>
+        private bool HandleAttackOwnerTarget()
+        {
+            if (_creature.PlayerTransform == null) return false;
+
+            float playerDist = Vector3.Distance(transform.position, _creature.PlayerTransform.position);
+            float ownerRadius = _creature.Data.combatProps.ownerProtectRadius;
+
+            if (playerDist > ownerRadius) return false;
+
+            var combat = _creature.Combat;
+            if (combat == null) return false;
+
+            // 1. Цель хозяина (TODO в Targeting) + враги рядом с хозяином
+            var result = _creature.Targeting.FindTarget(
+                CreatureTargeting.TargetFilter.TamedOwnerTarget, ownerRadius);
+
+            if (result.HasValue && result.Value.IsValid)
+            {
+                combat.SetCurrentTarget(result);
+                combat.ChaseAndAttack(result.Value.Transform);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Aggressive: атаковать всех чужих в радиусе агрессии.</summary>
+        private bool HandleAggressive()
+        {
+            var combat = _creature.Combat;
+            if (combat == null) return false;
+
+            float aggroRadius = _creature.AggressionRadius;
+            var result = _creature.Targeting.FindTarget(
+                CreatureTargeting.TargetFilter.TamedAggressive, aggroRadius);
+
+            if (result.HasValue && result.Value.IsValid)
+            {
+                combat.SetCurrentTarget(result);
+                combat.ChaseAndAttack(result.Value.Transform);
+                return true;
+            }
+
+            combat.ClearCurrentTarget();
+            return false;
+        }
+
+        // ==========================================
+        // === FOLLOW / WANDER / IDLE ===
+        // ==========================================
+        // ==========================================
+        // === РЕАКЦИЯ НА ОБИДЧИКА (общая логика) ===
+        // ==========================================
+
+        /// <summary>
+        /// Определяет Transform обидчика: сначала существо (LastAttacker),
+        /// иначе игрок (LastAttackingPlayer). Если ignoreOwner == true — хозяин пропускается.
+        /// </summary>
+        private Transform ResolveThreatTransform(CreatureCombat combat, bool ignoreOwner)
+        {
+            // 1. Существо-обидчик
+            var threatCreature = combat.LastAttacker;
+            if (threatCreature != null && threatCreature.IsAlive())
+                return threatCreature.transform;
+
+            // 2. Игрок-обидчик
+            var threatPlayer = combat.LastAttackingPlayer;
+            if (threatPlayer != null)
+            {
+                if (ignoreOwner && IsOwnerPlayer(threatPlayer)) return null;
+                return threatPlayer.transform;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// То же, но возвращает TargetResult для Combat.SetCurrentTarget.
+        /// Если ignoreOwner == true — хозяин пропускается.
+        /// </summary>
+        private CreatureTargeting.TargetResult? ResolveThreatTargetResult(CreatureCombat combat, bool ignoreOwner)
+        {
+            // 1. Существо-обидчик
+            var threatCreature = combat.LastAttacker;
+            if (threatCreature != null && threatCreature.IsAlive())
+            {
+                return new CreatureTargeting.TargetResult
+                {
+                    Transform = threatCreature.transform,
+                    Creature = threatCreature,
+                    Player = null,
+                    IsPlayer = false
+                };
+            }
+
+            // 2. Игрок-обидчик
+            var threatPlayer = combat.LastAttackingPlayer;
+            if (threatPlayer != null)
+            {
+                if (ignoreOwner && IsOwnerPlayer(threatPlayer)) return null;
+
+                return new CreatureTargeting.TargetResult
+                {
+                    Transform = threatPlayer.transform,
+                    Creature = null,
+                    Player = threatPlayer,
+                    IsPlayer = true
+                };
+            }
+
+            return null;
+        }
+
+        /// <summary>True, если игрок — хозяин этого существа (или его трайб).</summary>
+        private bool IsOwnerPlayer(PlayerController player)
+        {
+            if (player == null) return false;
+            if (string.IsNullOrEmpty(_creature.ownerPlayerId)) return false;
+            return player.PlayerId == _creature.ownerPlayerId;
         }
 
         private void FollowOwner()
@@ -151,23 +318,19 @@ namespace Assets.Scripts.Creatures.Components
 
             if (dist > chaseDist)
             {
-                // Догонять
                 agent.isStopped = false;
                 agent.speed = _creature.Data.baseStats.maxSpeed;
                 agent.SetDestination(_creature.PlayerTransform.position);
             }
             else if (dist <= stopDist)
             {
-                // Остановиться
                 agent.isStopped = true;
             }
-            // Debug.Log($"[AI BUG] FollowOwner вызван для {_creature.name}, IsRidden={_creature.Riding?.IsRidden}");
-            // Между stopDist и chaseDist — не трогаем (гистерезис)
         }
 
         private float GetFollowStopDistance()
         {
-            switch (_creature.tamedFollowDistance)
+            switch (_creature.GetFollowDistance())
             {
                 case FollowDistance.Lowest: return FOLLOW_DIST_LOWEST;
                 case FollowDistance.Low: return FOLLOW_DIST_LOW;
@@ -187,11 +350,7 @@ namespace Assets.Scripts.Creatures.Components
             agent.speed = _creature.TamedWanderSpeed;
 
             if (!_isWandering || Time.time >= _nextWanderTime)
-            {
                 StartTamedWandering();
-            }
-
-            // Debug.Log($"[AI BUG] WanderTamed вызван для {_creature.name}, IsRidden={_creature.Riding?.IsRidden}");
         }
 
         private void StartTamedWandering()
@@ -206,9 +365,7 @@ namespace Assets.Scripts.Creatures.Components
             randomDirection += transform.position;
 
             if (NavMesh.SamplePosition(randomDirection, out NavMeshHit hit, radius, NavMesh.AllAreas))
-            {
                 agent.SetDestination(hit.position);
-            }
 
             float delay = Random.Range(_creature.MinWanderDelay, _creature.MaxWanderDelay);
             _nextWanderTime = Time.time + delay;
@@ -227,87 +384,5 @@ namespace Assets.Scripts.Creatures.Components
             agent.isStopped = true;
             agent.velocity = Vector3.zero;
         }
-
-
-        // ==========================================
-        // === ПОВЕДЕНИЯ: FLEE / NEUTRAL / ATTACK_OWNER ===
-        // ==========================================
-
-        /// <summary>Flee: бежать от обидчика, пока он не выйдет из радиуса.</summary>
-        private bool HandleFlee()
-        {
-            var combat = _creature.Combat;
-            if (combat == null) return false;
-
-            var threat = combat.LastAttacker;
-
-            if (threat == null || !threat.IsAlive())
-            {
-                combat.ClearLastAttacker();
-                return false;
-            }
-
-            float threatDist = Vector3.Distance(transform.position, threat.transform.position);
-            float maxThreatDist = _creature.TamedFleeMaxThreatDistance;
-
-            if (threatDist > maxThreatDist)
-            {
-                combat.ClearLastAttacker();
-                return false;
-            }
-
-            combat.FleeFrom(threat.transform);
-            return true;
-        }
-
-        /// <summary>Neutral: атаковать обидчика, пока он в радиусе.</summary>
-        private bool HandleNeutral()
-        {
-            var combat = _creature.Combat;
-            if (combat == null) return false;
-
-            var threat = combat.LastAttacker;
-            if (threat == null || !threat.IsAlive())
-            {
-                combat.ClearLastAttacker();
-                return false;
-            }
-
-            float threatDist = Vector3.Distance(transform.position, threat.transform.position);
-            float chaseRadius = _creature.TamedNeutralChaseRadius;
-
-            if (threatDist > chaseRadius)
-            {
-                combat.ClearLastAttacker();
-                return false;
-            }
-
-            combat.ChaseAndAttack(threat.transform);
-            return true;
-        }
-
-        /// <summary>AttackOwnerTarget: защищать игрока — атаковать врага рядом с ним.</summary>
-        private bool HandleAttackOwnerTarget()
-        {
-            if (_creature.PlayerTransform == null) return false;
-
-            float playerDist = Vector3.Distance(transform.position, _creature.PlayerTransform.position);
-            float ownerRadius = _creature.TamedAttackOwnerRadius;
-
-            if (playerDist > ownerRadius) return false;
-
-            var combat = _creature.Combat;
-            if (combat == null) return false;
-
-            var enemy = combat.FindEnemyNearPlayer();
-            if (enemy != null)
-            {
-                combat.ChaseAndAttack(enemy.transform);
-                return true;
-            }
-
-            return false;
-        }
-
     }
 }

@@ -14,6 +14,7 @@ using UnityEngine.AI;
 using System.Collections;
 using Assets.Scripts.UI;
 using Assets.Scripts.Creatures.Components;
+using Unity.Netcode.Components;
 
 namespace Assets.Scripts.Corpses
 {
@@ -355,20 +356,27 @@ namespace Assets.Scripts.Corpses
                 creature.enabled = false;
                 creature.Health = 0f; // для HealthMaterialBlender
             }
+
+            if (corpseGO.TryGetComponent<CreatureCombat>(out var cc)) Destroy(cc);
+            // CreatureDeath НЕ уничтожаем — он больше не тикает (Update выходит по !IsAlive()),
+            // но нужен для ApplyDeathVisuals на клиенте и для серверных подписчиков OnDeath.
+            // if (corpseGO.TryGetComponent<CreatureDeath>(out var cd)) Destroy(cd);
+            if (corpseGO.TryGetComponent<CreatureKnockout>(out var ck)) Destroy(ck);
+            if (corpseGO.TryGetComponent<CreatureTaming>(out var ct)) Destroy(ct);
+            if (corpseGO.TryGetComponent<CreatureCommands>(out var ccs)) Destroy(ccs);
+            if (corpseGO.TryGetComponent<CreatureAudio>(out var ca)) Destroy(ca);
+            if (corpseGO.TryGetComponent<CreatureWildAI>(out var cwai)) Destroy(cwai);
+            if (corpseGO.TryGetComponent<CreatureTamedAI>(out var ctai)) Destroy(ctai);
+            if (corpseGO.TryGetComponent<CreatureRiding>(out var cr)) Destroy(cr);
+            if (corpseGO.TryGetComponent<CreatureInteractable>(out var ci)) Destroy(ci);
+            if (corpseGO.TryGetComponent<CreatureTargeting>(out var cta)) Destroy(cta);
+            if (corpseGO.TryGetComponent<NetworkAnimator>(out var na)) Destroy(na);
+            if (corpseGO.TryGetComponent<CreatureRidingNetworkState>(out var ns)) Destroy(ns);
             if (corpseGO.TryGetComponent<NavMeshAgent>(out var agent)) Destroy(agent);
+
             // if (corpseGO.TryGetComponent<Animator>(out var anim)) anim.enabled = false;
             if (corpseGO.TryGetComponent<Animator>(out var anim)) Destroy(anim);
 
-            if (corpseGO.TryGetComponent<CreatureCombat>(out var creatureCombat)) Destroy(creatureCombat);
-            if (corpseGO.TryGetComponent<CreatureDeath>(out var creatureDeath)) Destroy(creatureDeath);
-            if (corpseGO.TryGetComponent<CreatureKnockout>(out var creatureKnockout)) Destroy(creatureKnockout);
-            if (corpseGO.TryGetComponent<CreatureTaming>(out var creatureTaming)) Destroy(creatureTaming);
-            if (corpseGO.TryGetComponent<CreatureCommands>(out var creatureCommands)) Destroy(creatureCommands);
-            if (corpseGO.TryGetComponent<CreatureAudio>(out var creatureAudio)) Destroy(creatureAudio);
-            if (corpseGO.TryGetComponent<CreatureWildAI>(out var creatureWildAI)) Destroy(creatureWildAI);
-            if (corpseGO.TryGetComponent<CreatureTamedAI>(out var creatureTamedAI)) Destroy(creatureTamedAI);
-            if (corpseGO.TryGetComponent<CreatureRiding>(out var creatureRiding)) Destroy(creatureRiding);
-            if (corpseGO.TryGetComponent<CreatureInteractable>(out var ci)) Destroy(ci);
         }
 
         // ==========================================

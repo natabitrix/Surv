@@ -42,7 +42,6 @@ namespace Assets.Scripts.Interactables
         public string GetMenuTitle()
         {
             if (creature != null) return creature.GetDisplayName();
-            // if (corpse != null && corpse.enabled) return corpse.gameObject.name;
             if (corpse != null && corpse.enabled) return corpse.GetDisplayName();
             if (structure != null && structure.enabled) return structure.GetDisplayName();
             if (item != null) return item.itemName;

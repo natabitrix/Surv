@@ -6,6 +6,7 @@ using Assets.Scripts.InventorySystem;
 using Assets.Scripts.UI;
 using Assets.Scripts.Core;
 using Assets.Scripts.Player;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -39,6 +40,7 @@ namespace Assets.Scripts.Creatures.Components
         {
             if (_creature == null) return;
             if (_creature.Data == null) return;
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer) return;
 
             // === Гейт загрузочного экрана ===
             // Работает ТОЛЬКО там, где есть локальный игрок с UI (сингл / хост).
@@ -93,6 +95,8 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature.tamed) return true;
 
             _creature.tamingProgress = Mathf.Min(100f, _creature.tamingProgress + amount);
+            _creature.NetState?.SetTamingProgress(_creature.tamingProgress);
+
             if (_creature.tamingProgress >= 100f)
             {
                 FinishTaming();
@@ -106,6 +110,7 @@ namespace Assets.Scripts.Creatures.Components
             _creature.tamed = true;
             _creature.tamingProgress = 100f;
 
+
             // === Страховка: прирученное существо не может быть ничьим ===
             if (!_creature.HasOwner)
             {
@@ -116,14 +121,28 @@ namespace Assets.Scripts.Creatures.Components
             }
 
             // Дефолтные команды
-            _creature.isFollowing = true;
-            _creature.isWandering = false;
-            _creature.isMating = false;
-            _creature.tamedBehavior = TamedBehavior.AttackOwnerTarget;
-            _creature.tamedFollowDistance = FollowDistance.Medium;
+            var config = _creature.Config;
 
+
+            _creature.SetFollowing(config.defaultFollowing);
+            _creature.SetWandering(config.defaultWandering);
+            _creature.SetMating(config.defaultMating);
+            _creature.SetTamedBehavior(config.defaultTamedBehavior);
+            _creature.SetFollowDistance(config.defaultTamedFollowDistance);
             _creature.RecoverFromKnockout();
             _creature.SetCreatureLayer();
+
+            if (_creature.NetState != null && _creature.NetState.IsSpawned)
+            {
+                var netState = _creature.NetState;
+                netState.SetTamed(true);
+                netState.SetTamingProgress(100f);
+                netState.SetFollowing(config.defaultFollowing);
+                netState.SetWandering(config.defaultWandering);
+                netState.SetMating(config.defaultMating);
+                netState.SetTamedBehavior(config.defaultTamedBehavior);
+                netState.SetFollowDistance(config.defaultTamedFollowDistance);
+            }
 
             SaveState();
 
@@ -136,22 +155,39 @@ namespace Assets.Scripts.Creatures.Components
                 playSound: true
             );
 
-            Debug.Log($"[{_creature.gameObject.name}] Приручение завершено!");
+            Debug.Log($"[CreatureTaming.FinishTaming] {_creature.name} Приручение завершено!");
+
+            _creature.OnTamed?.Invoke(_creature);
         }
 
         public void Unclaim()
         {
             if (!_creature.tamed) return;
 
+            var config = _creature.Config;
+
             _creature.tamed = false;
             _creature.ownerPlayerId = "";
             _creature.ownerTribeId = "";
-            _creature.isFollowing = false;
-            _creature.isWandering = false;
-            _creature.isMating = false;
-            _creature.tamedBehavior = TamedBehavior.Neutral;
-            _creature.tamedFollowDistance = FollowDistance.Medium;
             _creature.tamingProgress = 0f;
+
+            _creature.SetFollowing(config.defaultFollowing);
+            _creature.SetWandering(config.defaultWandering);
+            _creature.SetMating(config.defaultMating);
+            _creature.SetTamedBehavior(config.defaultTamedBehavior);
+            _creature.SetFollowDistance(config.defaultTamedFollowDistance);
+
+            if (_creature.NetState != null && _creature.NetState.IsSpawned)
+            {
+                var netState = _creature.NetState;
+                netState.SetTamed(false);
+                netState.SetTamingProgress(0f);
+                netState.SetFollowing(config.defaultFollowing);
+                netState.SetWandering(config.defaultWandering);
+                netState.SetMating(config.defaultMating);
+                netState.SetTamedBehavior(config.defaultTamedBehavior);
+                netState.SetFollowDistance(config.defaultTamedFollowDistance);
+            }
 
             if (!string.IsNullOrEmpty(_creature.TamingInstanceId) && TamingManager.Instance != null)
             {
@@ -183,7 +219,14 @@ namespace Assets.Scripts.Creatures.Components
 
         public void AddTorpor(float amount)
         {
+            // Сеть: только сервер. В сингле NetworkManager.Singleton == null — работаем.
+            if (Unity.Netcode.NetworkManager.Singleton != null && !Unity.Netcode.NetworkManager.Singleton.IsServer)
+                return;
+
             _creature.torpor = Mathf.Min(_creature.maxTorpor, _creature.torpor + amount);
+
+            // Синхронизация на клиентов
+            _creature.NetState?.SetTorpor(_creature.torpor);
 
             if (!_creature.knockedOut && _creature.torpor >= _creature.maxTorpor)
             {
@@ -198,6 +241,7 @@ namespace Assets.Scripts.Creatures.Components
         public void AddFood(float amount)
         {
             _creature.food = Mathf.Min(_creature.maxFood, _creature.food + amount);
+            _creature.NetState?.SetFood(_creature.food);
             _creature.Heal(amount);
         }
 
@@ -210,6 +254,7 @@ namespace Assets.Scripts.Creatures.Components
         private void TickFood(float drainRate)
         {
             _creature.food = Mathf.Max(0f, _creature.food - drainRate * Time.deltaTime);
+            _creature.NetState?.SetFood(_creature.food);
 
             if (_creature.food <= 0f && _creature.Data.starvationDamagePerSecond > 0f)
             {
@@ -226,7 +271,7 @@ namespace Assets.Scripts.Creatures.Components
             return _creature.food <= _creature.Data.baseStats.maxFood * _creature.Data.foodEatThresholdPercent;
         }
 
-        private bool TryEatFood()
+        public bool TryEatFood()
         {
             var inv = _creature.Interactable.GetInventory();
 
@@ -256,9 +301,9 @@ namespace Assets.Scripts.Creatures.Components
                         bool finished = AddTamingProgress(pref.progressAmount);
 
                         if (finished)
-                            Debug.Log($"[{_creature.gameObject.name}] Съел {eaten.itemName}, food: {_creature.food:F1}, progress: 100% (ПРИРУЧЕН)");
+                            Debug.Log($"[CreatureTaming.TryEatFood]: {_creature.gameObject.name} cъел {eaten.itemName}, food: {_creature.food:F1}, progress: 100% (ПРИРУЧЕН)");
                         else
-                            Debug.Log($"[{_creature.gameObject.name}] Съел {eaten.itemName}, food: {_creature.food:F1}, progress: {_creature.tamingProgress:F1}%");
+                            Debug.Log($"[CreatureTaming.TryEatFood]: {_creature.gameObject.name}cъел {eaten.itemName}, food: {_creature.food:F1}, progress: {_creature.tamingProgress:F1}%");
                     }
 
                     SaveState();
@@ -266,6 +311,11 @@ namespace Assets.Scripts.Creatures.Components
                     return true;
                 }
             }
+
+            // Синхронизация на клиентов
+            _creature.NetState?.SetTamingProgress(_creature.tamingProgress);
+            _creature.NetState?.SetFood(_creature.food);
+
             return false;
         }
 
@@ -300,8 +350,10 @@ namespace Assets.Scripts.Creatures.Components
 
         private void SetOwner(string playerId, bool resetProgress)
         {
+            // Debug.Log($"[Taming.SetOwner] playerId={playerId}");
             _creature.ownerPlayerId = playerId;
             _creature.ownerTribeId = ResolveTribeId(playerId);   // пока всегда ""
+            _creature.NetState?.SetOwner(_creature.ownerPlayerId, _creature.ownerTribeId);
 
             if (resetProgress)
             {

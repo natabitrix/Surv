@@ -25,58 +25,191 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature == null)
                 Debug.LogError($"[CreatureDeath] Нет Creature на {gameObject.name}!");
         }
-        
+
         // ==========================================
         // === СМЕРТЬ ===
         // ==========================================
 
+        /// <summary>
+        /// Смерть существа. Вызывать ТОЛЬКО на сервере (или в сингле).
+        /// Серверная логика: флаг смерти, труп, лут, ragdoll, unregister.
+        /// Клиенты получают визуал через CreatureNetworkState.OnIsDeadChanged -> ApplyDeathVisuals.
+        /// </summary>
         public void Die()
         {
             if (_creature == null) return;
             if (_creature.IsDead()) return;
 
-            _creature.Riding?.ForceDismount();
+            // Сеть: только сервер. В синглплеере NetworkManager.Singleton == null — работаем.
+            if (Unity.Netcode.NetworkManager.Singleton != null && !Unity.Netcode.NetworkManager.Singleton.IsServer)
+                return;
 
+            // 1. Локальный флаг (на сервере) — чтобы IsDead() сразу вернул true
             _creature.SetDead();
 
-            // ПРАВКА (Пункт 11b-3): закрываем окно по ПРАВИЛЬНОМУ источнику.
-            // Было: ReferenceEquals(CurrentSource, _creature) — не срабатывало НИКОГДА,
-            // т.к. источник инвентаря существа — CreatureInteractable, а Creature
-            // не реализует IInventorySource.
-            //удалить: if (ChestUIManager.Instance != null &&
-            //удалить:     ReferenceEquals(ChestUIManager.Instance.CurrentSource, _creature))
-            //удалить: {
-            //удалить:     ChestUIManager.Instance.Close();
-            //удалить: }
-            // Решение: при смерти панель закрывается (игрок откроет труп заново по F).
+            // 2. Сетевой флаг -> все клиенты получат OnIsDeadChanged
+            if (_creature.NetState != null)
+                _creature.NetState.SetDead(true);
+
+            // 3. Серверная логика
+            _creature.Riding?.ForceDismount();
+
             var interactable = _creature.Interactable;
             if (interactable != null)
                 ChestUIManager.Instance?.CloseForDestroyedSource(interactable);
 
-            // Убираем сейв приручения
             if (!string.IsNullOrEmpty(_creature.TamingInstanceId) && TamingManager.Instance != null)
             {
                 TamingManager.Instance.UnregisterCreature(_creature.TamingInstanceId);
                 _creature.TamingInstanceId = "";
             }
 
-            // ПРАВКА (Пункт 11b-3): инвентарь НЕ уничтожаем.
-            // Труп — тот же GameObject, поэтому Corpse подхватит этот же ChestInventory
-            // (CreateCorpseInventory: get-or-add + смена saveKey). Предметы и их прочность
-            // остаются, подписка ChestUI на OnInventoryChanged не рвётся.
-            //удалить: var inv = _creature.Interactable.GetInventory();
-            //удалить: if (inv != null)
-            //удалить: {
-            //удалить:     Destroy(inv);
-            //удалить:     _creature.Interactable.SetInventory(null);
-            //удалить: }
-
             _creature.CancelInvoke();
-            CreateCorpse();
+            CreateCorpseServerOnly();
             SetBodyRagdoll();
 
             _creature.OnDeath?.Invoke(_creature);
         }
+
+        // ==========================================
+        // === ТРУП: СЕРВЕРНАЯ ЧАСТЬ ===
+        // ==========================================
+
+        /// <summary>
+        /// Серверная часть создания трупа: перенос инвентаря, ролл лута, сейв.
+        /// Вызывается ТОЛЬКО на сервере (из Die).
+        /// Визуальная часть (слой, Corpse, RadialMenu, компоненты) — в ApplyCorpseState.
+        /// </summary>
+        private void CreateCorpseServerOnly()
+        {
+            if (_creature == null)
+            {
+                Debug.LogError("[CreatureDeath.CreateCorpseServerOnly] Не найден Creature!");
+                return;
+            }
+            if (_creature.Data == null)
+            {
+                Debug.LogError("[CreatureDeath.CreateCorpseServerOnly] Не найден creature.Data!");
+                return;
+            }
+
+            var corpse = _creature.GetComponent<Corpse>();
+            if (corpse == null) return;
+
+            // 1. Общая визуальная часть (слой, Corpse, RadialMenu, harvest-данные, компоненты)
+            ApplyCorpseState();
+
+            // 2. Серверная часть: инвентарь, лут, сейв
+            var aliveInventory = _creature.Interactable != null ? _creature.Interactable.GetInventory() : null;
+            if (aliveInventory != null)
+                corpse.SetInventory(aliveInventory);
+
+            corpse.CreateCorpseInventory("CreatureCorpse");   // компонент + Data (сервер)
+            corpse.PopulateInventoryFromLootTable();          // ролл — только сервер
+
+            if (CorpseManager.Instance != null)
+            {
+                CorpseManager.Instance.RegisterCorpse(
+                    _creature.gameObject,
+                    "world",
+                    _creature.creatureId
+                );
+            }
+        }
+
+        // ==========================================
+        // === ТРУП: ОБЩАЯ ВИЗУАЛЬНАЯ ЧАСТЬ ===
+        // ==========================================
+
+        /// <summary>
+        /// Общая визуальная часть «стал трупом»: слой, Corpse, RadialMenu,
+        /// harvest-данные, компонент инвентаря, отключение живых компонентов.
+        /// Вызывается и на сервере (CreateCorpseServerOnly), и на клиенте (ApplyDeathVisuals).
+        /// НЕ трогает сейв, НЕ роллит лут, НЕ переносит инвентарь.
+        /// </summary>
+        private void ApplyCorpseState()
+        {
+            if (_creature == null || _creature.Data == null) return;
+
+            // 1. Слой Corpse
+            int corpseLayer = LayerMask.NameToLayer("Corpse");
+            if (corpseLayer != -1) SetLayerRecursively(_creature.gameObject, corpseLayer);
+
+            var corpse = _creature.GetComponent<Corpse>();
+            if (corpse == null) return;
+
+            // 2. Включить Corpse
+            corpse.enabled = true;
+
+            // 3. Harvest-данные из CreatureData
+            var data = _creature.Data;
+            corpse.harvestDrops = data.harvestDrops;
+            corpse.inventoryLootTable = data.inventoryLootTable;
+            corpse.maxHarvestHits = data.maxHarvestHits;
+            corpse.InitializeCorpse();
+
+            // 4. Инвентарь (компонент; Data на клиенте пустая — синхронизация позже)
+            corpse.CreateCorpseInventory("CreatureCorpse");
+
+            // 5. RadialMenu
+            if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
+
+            // 6. Отключить живые компоненты (CreatureDeath не трогаем!)
+            if (CorpseManager.Instance != null)
+                CorpseManager.Instance.RemoveAliveComponentsFromCreatureCorpse(_creature.gameObject);
+        }
+
+        // ==========================================
+        // === СМЕРТЬ: КЛИЕНТСКАЯ ЧАСТЬ ===
+        // ==========================================
+
+        /// <summary>
+        /// Визуальная часть смерти. Вызывается на КЛИЕНТАХ (из OnIsDeadChanged).
+        /// Ragdoll, агент, аниматор, закрытие UI + общая ApplyCorpseState.
+        /// НЕ создаёт сейв, НЕ роллит лут, НЕ переносит инвентарь.
+        /// </summary>
+        public void ApplyDeathVisuals()
+        {
+            if (_creature == null) return;
+            if (_creature.IsDead()) return;   // уже применено
+
+            _creature.SetDead();
+
+            // 1. Остановить NavMeshAgent — иначе «бежит на месте»
+            var agent = _creature.Agent;
+            if (agent != null)
+            {
+                if (agent.enabled && agent.isOnNavMesh) agent.isStopped = true;
+                agent.enabled = false;
+            }
+
+            // 2. Отключить Animator — ragdoll перехватит управление
+            var animator = _creature.Animator;
+            if (animator != null)
+            {
+                animator.WriteDefaultValues();
+                animator.enabled = false;
+            }
+
+            // 3. Ragdoll
+            var ragdoll = _creature.GetComponent<RagdollController>();
+            if (ragdoll != null)
+                ragdoll.ActivateRagdoll();
+
+            // 4. Отключить взаимодействие (живой коллайдер)
+            if (_creature.InteractionCollider != null)
+                _creature.InteractionCollider.enabled = false;
+
+            // 5. Закрыть UI инвентаря, если он был открыт у этого клиента
+            var interactable = _creature.Interactable;
+            if (interactable != null)
+                ChestUIManager.Instance?.CloseForDestroyedSource(interactable);
+
+            // 6. Общая визуальная часть трупа
+            ApplyCorpseState();
+        }
+
+
 
         // ==========================================
         // === RAGDOLL ===
@@ -84,12 +217,12 @@ namespace Assets.Scripts.Creatures.Components
 
         public void SetBodyRagdoll(bool destroyAgent = false)
         {
-            var animator = _creature.Animator;
-            if (animator != null)
-            {
-                animator.WriteDefaultValues();
-                animator.enabled = false;
-            }
+            // var animator = _creature.Animator;
+            // if (animator != null)
+            // {
+            //     animator.WriteDefaultValues();
+            //     animator.enabled = false;
+            // }
 
             var ragdoll = _creature.GetComponent<RagdollController>();
             if (ragdoll != null)
@@ -110,73 +243,6 @@ namespace Assets.Scripts.Creatures.Components
             }
         }
 
-        // ==========================================
-        // === ТРУП ===
-        // ==========================================
-
-        private void CreateCorpse()
-        {
-            if (_creature == null)
-            {
-                Debug.LogError("[CreatureDeath.CreateCorpse] Не найден Creature!");
-                return;
-            }
-
-            if (_creature.Data == null)
-            {
-                Debug.LogError("[CreatureDeath.CreateCorpse] Не найден creature.Data!");
-                return;
-            }
-
-            int corpseLayer = LayerMask.NameToLayer("Corpse");
-            if (corpseLayer != -1) SetLayerRecursively(_creature.gameObject, corpseLayer);
-
-            var corpse = _creature.GetComponent<Corpse>();
-            if (corpse == null) return;
-
-            corpse.enabled = true;
-            string creatureId = null;
-
-            var data = _creature.Data;
-            creatureId = _creature.creatureId;
-            corpse.InstanceId = creatureId;
-
-            corpse.harvestDrops = data.harvestDrops;
-            corpse.inventoryLootTable = data.inventoryLootTable;
-            corpse.maxHarvestHits = data.maxHarvestHits;
-
-            corpse.InitializeCorpse();
-
-            // ПРАВКА (Пункт 11b-3): явно передаём инвентарь существа трупу.
-            // Обязательно ДО RemoveAliveComponentsFromCreatureCorpse — она уничтожает
-            // CreatureInteractable, и после неё взять инвентарь будет неоткуда.
-            // Если инвентаря не было (дикое существо) — CreateCorpseInventory создаст новый.
-            var aliveInventory = _creature.Interactable != null ? _creature.Interactable.GetInventory() : null;
-            if (aliveInventory != null)
-                corpse.SetInventory(aliveInventory);
-
-            // ПРАВКА (Пункт 11b): размер больше не передаётся — берётся из GameSettings внутри
-            //удалить: corpse.CreateCorpseInventory("CreatureCorpse", 100);
-            corpse.CreateCorpseInventory("CreatureCorpse");
-
-            // Бонусный лут из inventoryLootTable докладывается ПОВЕРХ содержимого существа
-            // (может не выпасть вовсе). AddItemAnywhere не затирает существующие стаки.
-            corpse.PopulateInventoryFromLootTable();
-
-            if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
-
-            if (CorpseManager.Instance != null)
-            {
-                CorpseManager.Instance.RegisterCorpse(
-                    _creature.gameObject,
-                    "world",
-                    creatureId
-                );
-
-                CorpseManager.Instance.RemoveAliveComponentsFromCreatureCorpse(_creature.gameObject);
-            }
-
-        }
 
         private void SetLayerRecursively(GameObject obj, int layer)
         {

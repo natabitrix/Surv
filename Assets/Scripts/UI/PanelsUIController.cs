@@ -131,7 +131,12 @@ namespace Assets.Scripts.UI
             string playerName = LocalProfile.HasCharacter
                 ? LocalProfile.DisplayName
                 : "Выживший";
-            _inventoryManager.View.SetPlayerInventoryTitle(playerName);
+
+            string playerId = LocalProfile.HasCharacter
+                ? LocalProfile.CharacterId
+                : "";
+
+            _inventoryManager.View.SetPlayerInventoryTitle(playerName, playerId);
 
             _inventoryManager.View.ShowPlayerInventory();
             _inventoryManager.RefreshPlayerStatsDisplay();
@@ -230,7 +235,8 @@ namespace Assets.Scripts.UI
                 if (!string.IsNullOrEmpty(creature.ownerPlayerId))
                 {
                     string ownerName = ResolveOwnerDisplayName(creature.ownerPlayerId);
-                    return $"Владелец: {ownerName}";
+                    // return $"Владелец: {ownerName}";
+                    return $"Владелец: {creature.ownerPlayerId}";
                 }
 
                 if (creature.knockedOut && !creature.tamed)
@@ -260,10 +266,12 @@ namespace Assets.Scripts.UI
             if (progress != null)
             {
                 // TODO: когда будет система имён/трайбов, брать оттуда
+                return progress.playerController.DisplayName;
             }
 
             // Фолбэк: сокращённый GUID
-            return playerId.Length > 8 ? playerId.Substring(0, 8) + "…" : playerId;
+            // return playerId.Length > 8 ? playerId.Substring(0, 8) + "…" : playerId;
+            return playerId;
         }
 
         /// <summary>

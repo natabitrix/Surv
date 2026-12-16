@@ -21,6 +21,8 @@ namespace Assets.Scripts.Creatures.Components
         public Vector3 DismountOffset => _dismountOffset;
         public PlayerController Rider => _rider;
         public Creature RidingCreature => _creature;
+        /// <summary>Ссылка на сетевой компонент для отправки RPC.</summary>
+        public CreatureRidingNetworkState NetState => _netState;
 
         /// <summary>
         /// true, если локальный игрок — всадник этого существа.
@@ -174,6 +176,17 @@ namespace Assets.Scripts.Creatures.Components
 
             ResumeAgent();
 
+            // // включаем агент обратно на клиентах
+            // var netObj = GetComponent<NetworkObject>();
+            // if (netObj != null && !netObj.IsOwner)
+            // {
+            //     if (_creature.Agent != null)
+            //     {
+            //         _creature.Agent.enabled = true;
+            //         _creature.Agent.ResetPath();
+            //     }
+            // }
+
             if (rider != null && rider.RidingController != null)
                 rider.RidingController.Dismount(this);
 
@@ -200,11 +213,17 @@ namespace Assets.Scripts.Creatures.Components
 
             if (agent != null && agent.enabled && agent.isOnNavMesh)
             {
-                agent.ResetPath();        // ← КРИТИЧНО: удаляет текущую цель следования
+                agent.ResetPath();
                 agent.isStopped = true;
                 agent.velocity = Vector3.zero;
                 agent.updateRotation = false;
-                agent.autoRepath = false; // ← Запрещаем перестроение пути
+                agent.autoRepath = false;
+                // // отключаем агент на клиентах, чтобы он не дрался с NT
+                // var netObj = GetComponent<NetworkObject>();
+                // if (netObj != null && !netObj.IsOwner)
+                // {
+                //     _creature.Agent.enabled = false;
+                // }
             }
         }
 
@@ -214,7 +233,7 @@ namespace Assets.Scripts.Creatures.Components
 
             if (agent != null && agent.enabled && agent.isOnNavMesh)
             {
-                agent.autoRepath = true;    // ← Возвращаем автоперестроение
+                agent.autoRepath = true;
                 agent.isStopped = false;
                 agent.updateRotation = true;
             }
@@ -234,18 +253,40 @@ namespace Assets.Scripts.Creatures.Components
                 return;
 
             // Селфи: не вращаем существо.
-            bool isSelfie = _cameraManager != null && _cameraManager.IsSelfie;
+            // bool isSelfie = _cameraManager != null && _cameraManager.IsSelfie;
 
-            if (isSelfie)
-                look = Vector2.zero;
+            // if (isSelfie)
+            //     look = Vector2.zero;
 
-            // === 1. Поворот по look.x ===
-            if (Mathf.Abs(look.x) > 0.01f)
-            {
-                float creatureTurnSpeedMult = 1f;
-                float yaw = look.x * creatureTurnSpeedMult * Time.deltaTime;
-                _creature.transform.Rotate(Vector3.up, yaw, Space.World);
-            }
+            // // === 1. Поворот по look.x ===
+            // if (Mathf.Abs(look.x) > 0.01f)
+            // {
+                // float turnSpeed = 5f; // скорость поворота (подберите под ощущение)
+                // float yaw = look.x * turnSpeed * Time.deltaTime;
+                // Quaternion targetRotation = _creature.transform.rotation * Quaternion.Euler(0f, yaw, 0f);
+                // _creature.transform.rotation = Quaternion.Slerp(
+                //     _creature.transform.rotation,
+                //     targetRotation,
+                //     turnSpeed * Time.deltaTime
+                // );
+                // float creatureTurnSpeedMult = 1f;
+
+                // Для геймпада look.x будет маленьким (-1..1), там нужен Time.deltaTime.
+                // Для мыши look.x — это дельта пикселей, Time.deltaTime не нужен.
+                // Эвристика: если look.x > 1, считаем это мышью (или быстрым геймпадом).
+                // Но лучше всего передать флаг или просто убрать Time.deltaTime, 
+                // так как в ARK-клонах управление обычно резкое.
+
+                // Универсальный вариант, который работает для мыши (как у тебя сейчас):
+                // float yaw = look.x * creatureTurnSpeedMult;
+
+                // _creature.transform.Rotate(Vector3.up, yaw, Space.World);
+
+
+
+
+
+            // }
 
             // === 2. Движение по move ===
             float speed = sprint ? _creature.RideSprintSpeed : _creature.RideSpeed;

@@ -206,6 +206,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Assets.Scripts.Player.PlayerControllerOld
   settings: {fileID: 11400000, guid: e68143fe70e3c7649b4b76896012220d, type: 2}
+  DisplayName: 
   LockCamera: 0
   Grounded: 1
   CinemachineCameraTarget: {fileID: 6148981855621277191}
@@ -287,7 +288,7 @@ MonoBehaviour:
   _radialMenuMaxDistance: 5
   _damageLayers:
     serializedVersion: 2
-    m_Bits: 4096
+    m_Bits: 4224
   _equippedItemContactRadius: 2
   SwingAudioClip: {fileID: 8300000, guid: 0b3edb72b633fb04cb27b1f4b4ca3dd0, type: 3}
   SwingAudioVolume: 0.5
@@ -720,7 +721,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 1066158895
+  GlobalObjectIdHash: 4218891722
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0

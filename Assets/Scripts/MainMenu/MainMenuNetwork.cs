@@ -24,7 +24,7 @@ namespace Assets.Scripts.MainMenu
         {
             if (_isStarting) return false;
             _isStarting = true;
-            Debug.Log("Запускаем Хост...");
+            Debug.Log("[MainMenuNetwork.StartHost]: Запускаем Хост...");
 
             if (!NetworkManager.Singleton.StartHost())
             {
@@ -49,7 +49,7 @@ namespace Assets.Scripts.MainMenu
             _waitingForConnection = true;
             _connectTimer = 0f;
 
-            Debug.Log("Подключаемся как Клиент...");
+            Debug.Log("[MainMenuNetwork.StartClient]: Подключаемся как Клиент...");
 
             // Подписываемся на события NGO
             NetworkManager.Singleton.OnClientConnectedCallback += OnClientConnected;

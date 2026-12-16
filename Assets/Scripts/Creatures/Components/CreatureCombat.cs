@@ -5,14 +5,14 @@ using Assets.Scripts.Creatures.Taming;
 using Assets.Scripts.Player;
 using Assets.Scripts.Core;
 using Assets.Scripts.UI;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Creatures.Components
 {
     /// <summary>
-    /// Боевка существа: получение урона, память об атакующем, атака цели,
-    /// поиск врагов (дикий/прирученный AI).
+    /// Боевка существа: получение урона, память об атакующем, атака цели.
+    /// Поиск целей вынесен в CreatureTargeting.
     /// </summary>
-    /// 
     public enum CombatMember
     {
         Player,
@@ -26,13 +26,11 @@ namespace Assets.Scripts.Creatures.Components
     public class CreatureCombat : MonoBehaviour
     {
         private Creature _creature;
+        private CreatureNetworkState _netState;
 
         // === Цель атаки ===
-        private Creature _currentAttackTarget;
+        private CreatureTargeting.TargetResult? _currentTarget;
         private bool _isAttackingPlayer = false;
-        private Transform _wildTargetTransform;
-        private Creature _currentEnemy;
-        private float _nextEnemySearchTime = 0f;
 
         // === Атака ===
         private float _lastAttackTime = -10f;
@@ -44,9 +42,6 @@ namespace Assets.Scripts.Creatures.Components
         private float _lastAttackedTime = -999f;
         private float _lastPlayerAttackTime = -999f;
         private const float ATTACKER_MEMORY_DURATION = 15f;
-
-        // === Константы ===
-        private const float ENEMY_SEARCH_INTERVAL = 0.5f;
 
         // ==========================================
         // === СВОЙСТВА ===
@@ -74,18 +69,13 @@ namespace Assets.Scripts.Creatures.Components
             }
         }
 
-        public Creature CurrentAttackTarget => _currentAttackTarget;
         public bool IsAttackingPlayer => _isAttackingPlayer;
-        public Transform WildTargetTransform => _wildTargetTransform;
-        public Creature CurrentEnemy => _currentEnemy;
         public float LastAttackTime => _lastAttackTime;
         public bool IsAttacking => _isAttacking;
-
-        private CombatMember _attacker;
-        private CombatMember _receiver;
+        public CreatureTargeting.TargetResult? CurrentTarget => _currentTarget;
 
         // ==========================================
-        // === AWARE ===
+        // === ИНИЦИАЛИЗАЦИЯ ===
         // ==========================================
 
         private void Awake() => Initialize(GetComponent<Creature>());
@@ -97,61 +87,118 @@ namespace Assets.Scripts.Creatures.Components
             _creature = creature;
             if (_creature == null)
                 Debug.LogError($"[CreatureCombat] Нет Creature на {gameObject.name}!");
+
+            _netState = _creature.GetComponent<CreatureNetworkState>();
         }
 
         // ==========================================
-        // === УРОН ===
+        // === ЦЕЛЬ ===
         // ==========================================
 
-        public void TakeDamage(float damage, float torporAmount, PlayerInteraction playerInteraction,
-                                Collider hitCollider = null, Vector3? hitPoint = null,
-                                CombatMember attacker = CombatMember.Wild,
-                                PlayerController attackerPlayer = null)
+        /// <summary>Устанавливает текущую цель (вызывает AI после Targeting.FindTarget).</summary>
+        public void SetCurrentTarget(CreatureTargeting.TargetResult? target)
         {
-            if (_creature == null) return;
-            if (!_creature.IsAlive()) return;
+            _currentTarget = target;
+            _isAttackingPlayer = target.HasValue && target.Value.IsPlayer;
+        }
 
+        /// <summary>Сбрасывает текущую цель.</summary>
+        public void ClearCurrentTarget()
+        {
+            _currentTarget = null;
+            _isAttackingPlayer = false;
+        }
+
+        // ==========================================
+        // === УРОН (Только на Сервере!) ===
+        // ==========================================
+
+        /// <summary>
+        /// Основной метод нанесения урона. Вызывать ТОЛЬКО на сервере!
+        /// Работает и в синглплеере (NetworkManager.Singleton == null).
+        /// </summary>
+        public void TakeDamageServerOnly(float damage, float torporAmount, Collider hitCollider = null,
+            Vector3? hitPoint = null, CombatMember attackerType = CombatMember.Wild,
+            PlayerController attackerPlayer = null)
+        {
+
+            // GUARD: если сеть есть и мы не сервер — выходим. В сингле (Singleton == null) работаем.
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            {
+                Debug.LogWarning($"[CreatureCombat] TakeDamage called on non-server for {_creature.name}. Ignoring.");
+                return;
+            }
+
+            if (_creature == null || !_creature.IsAlive()) return;
+
+            // === Запоминаем атакующего игрока ===
+            // Нужно для Territorial/Skittish (реакция на удар) и AttackOwnerTarget (защита хозяина).
+            if (attackerType == CombatMember.Player && attackerPlayer != null)
+            {
+                RememberAttackingPlayer(null, attackerType, attackerPlayer);
+                Debug.Log($"[TakeDamage] attackerType={attackerType}, attackerPlayer={attackerPlayer?.PlayerId}, lastAttackingPlayer={_lastAttackingPlayer?.PlayerId}");
+            }
+
+            // 1. Расчет финального урона
+            float multiplier = _creature.GetDamageMultiplier(hitCollider);
+            float finalDamage = damage * multiplier;
+            var netState = _creature.NetState;
+
+            // 2. Применение урона
+            if (netState != null && netState.IsSpawned)
+            {
+                float newHealth = Mathf.Max(0, _creature.GetHealth() - finalDamage);
+                netState.SetHealth(newHealth);
+
+                if (torporAmount > 0f)
+                {
+                    _creature.AddTorpor(torporAmount);
+                }
+            }
+            else
+            {
+                // Синглплеер или NetState ещё не заспавнен
+                _creature.ReduceHealth(finalDamage);
+                if (torporAmount > 0f) _creature.AddTorpor(torporAmount);
+            }
+
+            // 3. Визуал и память — через RPC на клиентов (в сингле выполнится локально)
+            Vector3 popupPos = hitPoint ?? (transform.position + Vector3.up);
             CombatMember receiver = _creature.tamed ? CombatMember.Tamed : CombatMember.Wild;
 
-            Collider col = hitCollider ?? playerInteraction?.GetTargetHitCollider();
-
-            float multiplier = _creature.GetDamageMultiplier(col);
-            float finalDamage = damage * multiplier;
-
             if (finalDamage > 0f || torporAmount > 0f)
-                RememberAttackingPlayer(playerInteraction, attacker, attackerPlayer);
-
-            _creature.ReduceHealth(finalDamage);
-
-            Vector3 popupPos;
-            if (hitPoint.HasValue) popupPos = hitPoint.Value;
-            else if (playerInteraction != null) popupPos = playerInteraction.GetTargetHitPosition();
-            else popupPos = transform.position + Vector3.up;
-
-            if (finalDamage > 0f)
             {
-                DamageNumberPool.Instance?.ShowDamage(finalDamage, popupPos, attacker, receiver);
+                PlayDamageFeedbackClientRpc(finalDamage, torporAmount, popupPos, attackerType, receiver);
             }
 
-            if (torporAmount > 0f && !_creature.IsDead())
-            {
-                _creature.AddTorpor(torporAmount);
-            }
-
-            if (_creature.Animator != null && finalDamage > 0)
-            {
-                _creature.Animator.SetTrigger(_creature.AnimIDTakeDamage);
-            }
-
-            if (_creature.DamageEffect != null && finalDamage > 0)
-            {
-                PlayDamageEffect(_creature.DamageEffect, popupPos);
-            }
-
-            if (_creature.IsHealthBelowZero())
+            // 4. Проверка смерти
+            if (_creature.GetHealth() <= 0f && !_creature.IsDead())
             {
                 _creature.RequestDeath();
             }
+        }
+
+
+        /// <summary>
+        /// Визуальная реакция на урон. Выполняется на всех клиентах.
+        /// В синглплеере (без сети) вызывается напрямую.
+        /// </summary>
+        [Rpc(SendTo.Everyone)]
+        private void PlayDamageFeedbackClientRpc(float damage, float torpor, Vector3 popupPos,
+            CombatMember attacker, CombatMember receiver)
+        {
+            if (damage > 0f)
+            {
+                DamageNumberPool.Instance?.ShowDamage(damage, popupPos, attacker, receiver);
+            }
+
+            if (_creature == null) return;
+
+            if (_creature.Animator != null && damage > 0f)
+                _creature.Animator.SetTrigger(_creature.AnimIDTakeDamage);
+
+            if (_creature.DamageEffect != null && damage > 0f)
+                PlayDamageEffect(_creature.DamageEffect, popupPos);
         }
 
         private void PlayDamageEffect(ParticleSystem effect, Vector3 pos)
@@ -170,7 +217,6 @@ namespace Assets.Scripts.Creatures.Components
             if (attacker == null || attacker == _creature) return;
             _lastAttacker = attacker;
             _lastAttackedTime = Time.time;
-            // Debug.Log("[NotifyAttackedBy] _lastAttacker: " + _lastAttacker);
         }
 
         public void ClearLastAttacker()
@@ -198,13 +244,9 @@ namespace Assets.Scripts.Creatures.Components
 
             var animator = _creature.Animator;
             if (animator != null)
-            {
                 animator.SetTrigger(_creature.AnimIDAttack);
-            }
             else
-            {
                 Invoke(nameof(DealDamageToTarget), 0.5f);
-            }
 
             Invoke(nameof(ResetAttackState), _creature.AttackCooldown);
         }
@@ -214,7 +256,7 @@ namespace Assets.Scripts.Creatures.Components
         {
             if (_creature == null) return;
 
-            // 1. Сначала проверяем: если мы - прирученное существо верхом, и бьем скиллом
+            // 1. Верхом: бьём скиллом вокруг себя
             if (_creature.tamed && _creature.Riding != null && _creature.Riding.IsRidden)
             {
                 int layerMask = LayerMask.GetMask("Creature", "Default");
@@ -222,44 +264,60 @@ namespace Assets.Scripts.Creatures.Components
                 Vector3 attackCenter = _creature.transform.position + _creature.transform.forward * attackRadius;
                 Vector3 halfExtents = new Vector3(attackRadius, attackRadius, attackRadius);
 
-                Collider[] hits = Physics.OverlapBox(attackCenter, halfExtents, _creature.transform.rotation, layerMask, QueryTriggerInteraction.Ignore);
+                Collider[] hits = Physics.OverlapBox(attackCenter, halfExtents,
+                    _creature.transform.rotation, layerMask, QueryTriggerInteraction.Ignore);
 
                 foreach (var hit in hits)
                 {
                     var targetCreature = hit.GetComponentInParent<Creature>();
                     if (targetCreature != null && targetCreature != _creature)
                     {
-                        // жертва запоминает атакующее существо (и его всадника)
                         targetCreature.Combat?.NotifyAttackedBy(_creature);
-
-                        targetCreature.TakeDamage(_creature.TamedAttackDamage, 0f, null, null, null, CombatMember.Mounted);
+                        targetCreature.TakeDamage(_creature.TamedAttackDamage, 0f, null, null, null,
+                            CombatMember.Mounted);
                         break;
                     }
                 }
                 return;
             }
 
-            // 2. Если дикий/прирученный AI бьет свою цель
-            // _isAttackingPlayer - атакует ли сейчас игрока
-            if (!_isAttackingPlayer && _currentAttackTarget != null)
+            // 2. Цель существа (из Targeting)
+            if (_currentTarget.HasValue && _currentTarget.Value.IsValid)
             {
-                if (_currentAttackTarget.IsAlive())
-                {
-                    if (_currentAttackTarget.Combat != null)
-                        _currentAttackTarget.Combat.NotifyAttackedBy(_creature);
+                var target = _currentTarget.Value;
 
+                if (target.Creature != null && target.Creature.IsAlive())
+                {
+                    target.Creature.Combat?.NotifyAttackedBy(_creature);
                     float damage = _creature.tamed ? _creature.TamedAttackDamage : _creature.AttackDamage;
                     CombatMember attacker = _creature.tamed ? CombatMember.Tamed : CombatMember.Wild;
-
-                    _currentAttackTarget.TakeDamage(damage, 0f, null, null, null, attacker);
+                    target.Creature.TakeDamage(damage, 0f, null, null, null, attacker);
+                    return;
                 }
 
-                return;
+                if (target.Player != null)
+                {
+                    // Если игрок верхом — бьём маунта (target.Transform уже маунт)
+                    var mountCreature = target.Transform.GetComponent<Creature>();
+                    if (mountCreature != null && mountCreature.IsAlive())
+                    {
+                        mountCreature.TakeDamage(_creature.AttackDamage, 0f, null, null, null, CombatMember.Wild);
+                        return;
+                    }
+
+                    var survival = target.Player.GetComponent<PlayerSurvivalSystem>();
+                    if (survival != null)
+                    {
+                        survival.TakeDamage(_creature.AttackDamage, _creature);
+                        return;
+                    }
+                }
             }
 
-            // 3. Если дикий бьет игрока (но если игрок верхом - бьет маунта)
+            // 3. Fallback: цель не задана — бьём LocalPlayer (старое поведение)
             var pc = PlayerController.LocalPlayer;
-            if (pc != null && pc.IsMounted && pc.RidingController != null && pc.RidingController.CurrentMount != null)
+            if (pc != null && pc.IsMounted && pc.RidingController != null &&
+                pc.RidingController.CurrentMount != null)
             {
                 var mountCreature = pc.RidingController.CurrentMount.GetComponent<Creature>();
                 if (mountCreature != null && mountCreature.IsAlive())
@@ -269,24 +327,12 @@ namespace Assets.Scripts.Creatures.Components
                 }
             }
 
-            // Если не верхом, бьем игрока
-            // ИЗМЕНЕНО (Шаг 3.5): бьём цель, которую нашёл AI (_wildTargetTransform), а не LocalPlayer.
-            // Fallback на LocalPlayer — если _wildTargetTransform == null (старое поведение).
-            var targetPlayer = _wildTargetTransform != null
-                ? _wildTargetTransform.GetComponentInParent<PlayerSurvivalSystem>()
-                : null;
-
-            if (targetPlayer == null)
+            if (pc != null)
             {
-                // Fallback: LocalPlayer (синглплеер, или AI не нашёл цель)
-                var localPlayer = PlayerController.LocalPlayer;
-                if (localPlayer == null) return;
-                targetPlayer = localPlayer.GetComponent<PlayerSurvivalSystem>();
+                var targetPlayer = pc.GetComponent<PlayerSurvivalSystem>();
+                if (targetPlayer != null)
+                    targetPlayer.TakeDamage(_creature.AttackDamage, _creature);
             }
-
-            if (targetPlayer != null)
-                targetPlayer.TakeDamage(_creature.AttackDamage);
-
         }
 
         public void ResetAttackState()
@@ -295,8 +341,7 @@ namespace Assets.Scripts.Creatures.Components
 
             if (_creature.tamed)
             {
-                _currentAttackTarget = null;
-                _isAttackingPlayer = false;
+                ClearCurrentTarget();
                 return;
             }
 
@@ -317,30 +362,14 @@ namespace Assets.Scripts.Creatures.Components
             if (target == null) return;
             if (_creature.Agent == null) return;
 
-            var targetLiving = target.GetComponent<Creature>();
-            if (targetLiving != null)
-            {
-                _currentAttackTarget = targetLiving;
-                _isAttackingPlayer = false;
-            }
-            else
-            {
-                _currentAttackTarget = null;
-                _isAttackingPlayer = true;
-            }
-
             float dist = Vector3.Distance(transform.position, target.position);
 
             if (dist <= _creature.AttackRange)
             {
                 _creature.Agent.isStopped = true;
 
-                float coolDown = _creature.AttackCooldown;
-
-                if (Time.time >= _lastAttackTime + coolDown)
-                {
+                if (Time.time >= _lastAttackTime + _creature.AttackCooldown)
                     PerformAttack();
-                }
             }
             else
             {
@@ -351,200 +380,39 @@ namespace Assets.Scripts.Creatures.Components
             }
         }
 
-        // ==========================================
-        // === ПОИСК ЦЕЛЕЙ ===
-        // ==========================================
-
-        /// <summary>Обновить текущего врага (для прирученного Aggressive).</summary>
-        public void UpdateCurrentEnemy()
-        {
-            if (_currentEnemy != null)
-            {
-                var enemyLiving = _currentEnemy.GetComponent<Creature>();
-                if (enemyLiving == null || !enemyLiving.IsAlive() || enemyLiving.tamed)
-                {
-                    _currentEnemy = null;
-                    _currentAttackTarget = null;
-                }
-                else
-                {
-                    float d = Vector3.Distance(transform.position, _currentEnemy.transform.position);
-                    if (d > _creature.Data.combatProps.aggressionRadius * 1.5f)
-                    {
-                        _currentEnemy = null;
-                        _currentAttackTarget = null;
-                    }
-                }
-            }
-
-            if (_currentEnemy == null && Time.time >= _nextEnemySearchTime)
-            {
-                _nextEnemySearchTime = Time.time + ENEMY_SEARCH_INTERVAL;
-                var t = FindNearestEnemy();
-                _currentEnemy = t != null ? t.GetComponent<Creature>() : null;
-            }
-        }
-
-        public Transform FindNearestEnemy()
-        {
-            if (_creature.Data == null) return null;
-
-            int creatureLayer = LayerMask.NameToLayer("Creature");
-            if (creatureLayer == -1) return null;
-
-            Collider[] hits = Physics.OverlapSphere(
-                transform.position,
-                _creature.Data.combatProps.aggressionRadius,
-                1 << creatureLayer,
-                QueryTriggerInteraction.Ignore);
-
-            Transform nearest = null;
-            float minDist = float.MaxValue;
-
-            foreach (var hit in hits)
-            {
-                if (hit.gameObject == gameObject) continue;
-
-                var living = hit.GetComponent<Creature>();
-                if (living == null) continue;
-                if (living.tamed || living.knockedOut || living.IsDead()) continue;
-                if (!living.IsAlive()) continue;
-
-                float d = Vector3.Distance(transform.position, hit.transform.position);
-                if (d < minDist)
-                {
-                    minDist = d;
-                    nearest = hit.transform;
-                }
-            }
-
-            return nearest;
-        }
-
-        /// <summary>Найти ближайшую цель для дикого: игрок + прирученные.</summary>
-        public void FindWildTarget()
-        {
-            float bestDist = float.MaxValue;
-            Creature bestCreature = null;
-            bool bestIsPlayer = false;
-            Transform bestTransform = null;
-
-            var playerT = _creature.PlayerTransform;
-            float aggroRadius = _creature.AggressionRadius;
-
-            // 1. Игрок
-            if (playerT != null)
-            {
-                float d = Vector3.Distance(transform.position, playerT.position);
-                if (d <= aggroRadius)
-                {
-                    bestDist = d;
-                    bestIsPlayer = true;
-                    bestTransform = playerT;
-                }
-            }
-
-            // 2. Прирученные
-            int creatureLayer = LayerMask.NameToLayer("Creature");
-            if (creatureLayer != -1)
-            {
-                Collider[] hits = Physics.OverlapSphere(transform.position, aggroRadius, 1 << creatureLayer, QueryTriggerInteraction.Ignore);
-
-                foreach (var hit in hits)
-                {
-                    var living = hit.GetComponentInParent<Creature>();
-                    if (living == null || living == _creature) continue;
-                    if (!living.tamed || living.knockedOut || living.IsDead() || !living.IsAlive()) continue;
-
-                    float d = Vector3.Distance(transform.position, living.transform.position);
-                    if (d < bestDist)
-                    {
-                        bestDist = d;
-                        bestCreature = living;
-                        bestIsPlayer = false;
-                        bestTransform = living.transform;
-                    }
-                }
-            }
-
-            _currentAttackTarget = bestCreature;
-            _isAttackingPlayer = bestIsPlayer;
-            _wildTargetTransform = bestTransform;
-        }
-
-        /// <summary>Найти дикого врага рядом с игроком.</summary>
-        public Creature FindEnemyNearPlayer()
-        {
-            var playerT = _creature.PlayerTransform;
-            if (playerT == null || _creature.Data == null) return null;
-
-            int creatureLayer = LayerMask.NameToLayer("Creature");
-            if (creatureLayer == -1) return null;
-
-            Collider[] hits = Physics.OverlapSphere(playerT.position, _creature.Data.combatProps.aggressionRadius, 1 << creatureLayer, QueryTriggerInteraction.Ignore);
-
-            Creature nearest = null;
-            float minDist = float.MaxValue;
-
-            foreach (var hit in hits)
-            {
-                var living = hit.GetComponentInParent<Creature>();
-                if (living == null || living == _creature) continue;
-
-                // Игнорируем прирученных (и себя), и мертвых
-                if (living.tamed || living.knockedOut || living.IsDead() || !living.IsAlive()) continue;
-
-                float d = Vector3.Distance(playerT.position, living.transform.position);
-                if (d < minDist)
-                {
-                    minDist = d;
-                    nearest = living;
-                }
-            }
-
-            return nearest;
-        }
-
-        /// <summary>Бежать в противоположную сторону от угрозы.</summary>
-        public void FleeFrom(Transform threat)
+        /// <summary>
+        /// Единый метод бегства. Используется и дикими, и прирученными.
+        /// </summary>
+        /// <param name="threat">От кого убегаем.</param>
+        /// <param name="fleeSpeed">Скорость бегства.</param>
+        /// <param name="fleeDistance">На сколько метров убегаем.</param>
+        public void FleeFrom(Transform threat, float fleeSpeed, float fleeDistance)
         {
             if (threat == null) return;
             if (_creature.Agent == null) return;
 
             Vector3 awayDir = (transform.position - threat.position).normalized;
-            Vector3 targetPos = transform.position + awayDir * 5f;
+            Vector3 targetPos = transform.position + awayDir * fleeDistance;
 
-            if (NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+            if (NavMesh.SamplePosition(targetPos, out NavMeshHit hit, fleeDistance, NavMesh.AllAreas))
             {
                 _creature.Agent.isStopped = false;
-                _creature.Agent.speed = _creature.TamedSprintSpeed;
+                _creature.Agent.speed = fleeSpeed;
                 _creature.Agent.SetDestination(hit.position);
             }
         }
 
-        /// <summary>Сброс целей (при смене поведения).</summary>
-        public void ClearTargets()
-        {
-            _currentAttackTarget = null;
-            _isAttackingPlayer = false;
-            _currentEnemy = null;
-            _wildTargetTransform = null;
-        }
-
-        /// <summary>Тик боевки (пока пусто, для будущих фич).</summary>
-        public void Tick()
-        {
-        }
+        // ==========================================
+        // === ВЕРХОМ ===
+        // ==========================================
 
         /// <summary>
         /// Атака по команде игрока (когда он сидит верхом).
-        /// Не ищет цели сама — просто проигрывает анимацию, 
-        /// а урон наносится через Animation Event (DealDamageToTarget).
+        /// Не ищет цели сама — урон наносится через Animation Event (DealDamageToTarget).
         /// </summary>
         public void AttackFromRider()
         {
             if (_creature == null) return;
-
             if (Time.time < _lastAttackTime + _creature.RideAttackCooldown) return;
 
             _isAttacking = true;
@@ -552,34 +420,29 @@ namespace Assets.Scripts.Creatures.Components
 
             var animator = _creature.Animator;
             if (animator != null)
-            {
                 animator.SetTrigger(_creature.AnimIDAttack);
-            }
             else
-            {
                 Invoke(nameof(DealDamageToTarget), 0.5f);
-            }
 
             Invoke(nameof(ResetAttackState), _creature.RideAttackCooldown);
         }
 
+        // ==========================================
+        // === ПАМЯТЬ ОБ ИГРОКЕ-АТАКУЮЩЕМ ===
+        // ==========================================
+
         /// <summary>
         /// Запоминает игрока-атакующего. Источник — PlayerInteraction (клиент),
-        /// либо тип атаки Mounted/Tamed (ищем всадника на атакующем существе).
+        /// либо явно переданный PlayerController (снаряды, дротики).
         /// </summary>
-        private void RememberAttackingPlayer(
-            PlayerInteraction pi,
-            CombatMember attackerType,
+        public void RememberAttackingPlayer(PlayerInteraction pi, CombatMember attackerType,
             PlayerController explicitAttacker = null)
         {
-            // 0. Явно переданный стрелок — самый надёжный источник (снаряды, дротики, пули)
             PlayerController pc = explicitAttacker;
 
-            // 1. Прямая атака игрока: PlayerInteraction живёт на игроке
             if (pc == null && pi != null)
                 pc = pi.GetComponent<PlayerController>();
 
-            // 2. Атака существом: берём всадника (для Mounted/Tamed)
             if (pc == null && _lastAttacker != null)
             {
                 var rider = _lastAttacker.Riding != null ? _lastAttacker.Riding.Rider : null;
@@ -592,6 +455,16 @@ namespace Assets.Scripts.Creatures.Components
             _lastPlayerAttackTime = Time.time;
         }
 
-
+        private PlayerController FindPlayerByClientId(ulong clientId)
+        {
+            foreach (var player in PlayerController.AllPlayers)
+            {
+                if (player == null) continue;
+                var netObj = player.GetComponent<NetworkObject>();
+                if (netObj != null && netObj.OwnerClientId == clientId)
+                    return player;
+            }
+            return null;
+        }
     }
 }

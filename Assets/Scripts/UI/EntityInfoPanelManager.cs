@@ -57,7 +57,12 @@ namespace Assets.Scripts.UI
             if (_panel == null) return;
 
             Camera cam = _camera != null ? _camera : Camera.main;
-            if (cam == null) { _panel.Hide(); _currentTarget = null; return; }
+            if (cam == null)
+            {
+                _panel.Hide();
+                _currentTarget = null; 
+                return;
+            }
 
             // Ray из центра экрана
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f));
@@ -67,8 +72,12 @@ namespace Assets.Scripts.UI
             if (Physics.Raycast(ray, out RaycastHit hit, _maxDistance, _targetLayers, QueryTriggerInteraction.Collide))
             {
                 found = hit.collider.GetComponentInParent<Creature>();
+
                 if (found != null && !found.IsAlive() && !found.knockedOut)
+                {
                     found = null;
+                }
+                    
             }
 
             // === Смена цели ===

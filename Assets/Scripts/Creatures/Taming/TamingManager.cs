@@ -8,6 +8,7 @@ using Assets.Scripts.Core;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
 using Unity.Netcode;
+using Assets.Scripts.Creatures.Components;
 
 namespace Assets.Scripts.Creatures.Taming
 {
@@ -181,9 +182,6 @@ namespace Assets.Scripts.Creatures.Taming
             }
         }
 
-        // Assets/Scripts/Creatures/Taming/TamingManager.cs
-        // Метод: SpawnFromData()
-        // Место: полная замена метода
 
         private void SpawnFromData(TamingSaveData data)
         {
@@ -276,11 +274,11 @@ namespace Assets.Scripts.Creatures.Taming
             creature.SetFood(data.food);
             creature.SetStamina(data.stamina);
 
-            creature.isFollowing = data.isFollowing;
-            creature.isWandering = data.isWandering;
-            creature.isMating = data.isMating;
-            creature.tamedBehavior = data.tamedBehavior;
-            creature.tamedFollowDistance = data.tamedFollowDistance;
+            creature.SetFollowing(data.isFollowing);
+            creature.SetWandering(data.isWandering);
+            creature.SetMating(data.isMating);
+            creature.SetTamedBehavior(data.tamedBehavior);
+            creature.SetFollowDistance(data.followDistance);
 
             // Инвентарь
             if (data.inventoryData != null && itemDatabase != null)
@@ -313,6 +311,17 @@ namespace Assets.Scripts.Creatures.Taming
                 creature.KnockOutFromLoad();
             else if (data.tamed)
                 creature.TamedFromLoad();
+
+            // === СЕТЕВАЯ СИНХРОНИЗАЦИЯ ===
+            // После загрузки всех полей и применения состояний,
+            // инициализируем NetworkVariable из локальных значений Creature.
+            // Это гарантирует, что все клиенты получат корректное состояние
+            // (tamed, owner, behavior, following и т.д.).
+            var netState = go.GetComponent<CreatureNetworkState>();
+            if (netState != null && netState.IsSpawned)
+            {
+                netState.InitializeFromCreature();
+            }
 
             _loadedCreatures[data.instanceId] = go;
         }
@@ -356,11 +365,13 @@ namespace Assets.Scripts.Creatures.Taming
                 despawnDuration = 0f,   // прирученные не деспавнятся
 
                 // Команды прирученного
-                isFollowing = creature.isFollowing,
-                isWandering = creature.isWandering,
-                isMating = creature.isMating,
-                tamedBehavior = creature.tamedBehavior,
-                tamedFollowDistance = creature.tamedFollowDistance,
+                isFollowing = creature.GetIsFollowing(),
+                isWandering = creature.GetIsWandering(),
+                isMating = creature.GetIsMating(),
+                tamedBehavior = creature.GetTamedBehavior(),
+                followDistance = creature.GetFollowDistance(),
+
+
             };
 
             var inv = creature.Interactable.GetInventory();

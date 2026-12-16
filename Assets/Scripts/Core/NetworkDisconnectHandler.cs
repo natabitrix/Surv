@@ -37,6 +37,13 @@ namespace Assets.Scripts.Core
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsHost)
                 return;
 
+            // Псевдокод для сервера
+            NetworkManager.Singleton.OnClientDisconnectCallback += (clientId) =>
+            {
+                // Найти все существа, где OwnerClientId == clientId
+                // Вызвать у них ChangeOwnership(ServerId)
+            };
+
             _isReturningToMenu = true;
             Debug.LogWarning("[NetworkDisconnectHandler] Отключено от сервера. Возврат в главное меню.");
 

@@ -110,6 +110,7 @@ namespace Assets.Scripts.Player
             StartOwnerInitialization(guid);
         }
 
+
         /// <summary>
         /// Точка входа для синглплеера. Вызывается из WorldBootstrap.SpawnLocalPlayerManual.
         /// </summary>
@@ -197,6 +198,7 @@ namespace Assets.Scripts.Player
 
             _initialized = true;
             _routine = null;
+
             Debug.Log($"[PlayerInitializer] Инициализация завершена: {guid}", this);
         }
 

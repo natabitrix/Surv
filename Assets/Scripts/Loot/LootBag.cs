@@ -128,12 +128,6 @@ namespace Assets.Scripts.Loot
         private void OnDestroy()
         {
             // Если сумка была открыта — закрываем UI
-            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close()
-            //удалить: if (ChestUIManager.Instance != null
-            //удалить:     && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            //удалить: {
-            //удалить:     ChestUIManager.Instance.Close();
-            //удалить: }
             ChestUIManager.Instance?.CloseForDestroyedSource(this);
 
             if (_inventory?.Data != null)
@@ -335,12 +329,6 @@ namespace Assets.Scripts.Loot
                 _inventory.Data.OnInventoryChanged -= OnInventoryChanged;
             }
 
-            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close()
-            //удалить: if (ChestUIManager.Instance != null
-            //удалить:     && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            //удалить: {
-            //удалить:     ChestUIManager.Instance.Close();
-            //удалить: }
             ChestUIManager.Instance?.CloseForDestroyedSource(this);
 
             // Удаляем с диска — это окончательный despawn.

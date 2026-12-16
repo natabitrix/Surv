@@ -7,10 +7,13 @@ namespace Assets.Scripts.Creatures.Components
 {
     /// <summary>
     /// Команды прирученного + обработка радиального меню.
+    /// Все изменения состояния проходят через CreatureNetworkState для сетевой синхронизации.
     /// </summary>
     public class CreatureCommands : MonoBehaviour
     {
         private Creature _creature;
+        private CreatureNetworkState _netState => _netState;
+        private bool IsNetReady => IsNetReady;
 
         private void Awake() => Initialize(GetComponent<Creature>());
 
@@ -22,45 +25,116 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature == null)
                 Debug.LogError($"[CreatureCommands] Нет Creature на {gameObject.name}!");
         }
-        
+
         // ==========================================
-        // === КОМАНДЫ ===
+        // === КОМАНДЫ (через NetState для синхронизации) ===
         // ==========================================
 
-        public void SetTamedFollowing(bool value)
+        // public void SetFollowing(bool value)
+        // {
+        //     if (!_creature.tamed) return;
+
+        //     _creature.SetFollowing(value);
+
+        //     if (value) SetWandering(false);
+        // }
+
+        // public void SetWandering(bool value)
+        // {
+        //     if (!_creature.tamed) return;
+
+        //     _creature.SetWandering(value);
+
+        //     if (value)
+        //     {
+        //         SetFollowing(false);
+        //         _creature.TamedAI.ResetWanderState();
+        //     }
+        // }
+
+        // public void SetMating(bool value)
+        // {
+        //     if (!_creature.tamed) return;
+
+        //     _creature.SetMating(value);
+        // }
+
+        // public void SetTamedBehavior(TamedBehavior value)
+        // {
+        //     if (!_creature.tamed) return;
+
+        //     _creature.SetTamedBehavior(value);
+        // }
+
+        // public void SetFollowDistance(FollowDistance value)
+        // {
+        //     if (!_creature.tamed) return;
+
+        //     _creature.SetFollowDistance(value);
+        // }
+
+        // ==========================================
+        // === КОМАНДЫ (через RPC на сервер) ===
+        // ==========================================
+
+        public void SetFollowing(bool value)
         {
             if (!_creature.tamed) return;
-            _creature.isFollowing = value;
-            if (value) _creature.isWandering = false;
+
+            // Сеть: клиент не пишет NetworkVariable напрямую (WritePermission.Server).
+            // Отправляем RPC — сервер меняет IsFollowing, клиент получает через OnIsFollowingChanged.
+            if (IsNetReady)
+                _netState.RequestSetTamedCommandServerRpc((int)TamedCommand.SetFollowing, value ? 1 : 0);
+            else
+                _creature.SetFollowing(value);   // синглплеер fallback
+
+            if (value) SetWandering(false);
         }
 
-        public void SetTamedWandering(bool value)
+        public void SetWandering(bool value)
         {
             if (!_creature.tamed) return;
-            _creature.isWandering = value;
+
+            if (IsNetReady)
+                _netState.RequestSetTamedCommandServerRpc((int)TamedCommand.SetWandering, value ? 1 : 0);
+            else
+                _creature.SetWandering(value);
+
             if (value)
             {
-                _creature.isFollowing = false;
+                SetFollowing(false);
                 _creature.TamedAI.ResetWanderState();
             }
         }
 
-        public void SetTamedMating(bool value)
+        public void SetMating(bool value)
         {
             if (!_creature.tamed) return;
-            _creature.isMating = value;
+
+            if (IsNetReady)
+                _netState.RequestSetTamedCommandServerRpc((int)TamedCommand.SetMating, value ? 1 : 0);
+            else
+                _creature.SetMating(value);
         }
 
         public void SetTamedBehavior(TamedBehavior value)
         {
             if (!_creature.tamed) return;
-            _creature.tamedBehavior = value;
+
+            if (IsNetReady)
+                _netState.RequestSetTamedCommandServerRpc((int)TamedCommand.SetTamedBehavior, (int)value);
+            else
+                _creature.SetTamedBehavior(value);
         }
 
         public void SetFollowDistance(FollowDistance value)
         {
             if (!_creature.tamed) return;
-            _creature.tamedFollowDistance = value;
+
+            if (IsNetReady)
+                _netState.RequestSetTamedCommandServerRpc((int)TamedCommand.SetFollowDistance, (int)value);
+            else
+                _creature.SetFollowDistance(value);
         }
 
         // ==========================================
@@ -71,6 +145,49 @@ namespace Assets.Scripts.Creatures.Components
         {
             switch (actionId)
             {
+
+                // Команды
+                case "toggle_follow":
+                    SetFollowing(!_creature.GetIsFollowing());
+                    Debug.Log($"[{_creature.gameObject.name}] Follow = {_creature.GetIsFollowing()}");
+                    break;
+
+                case "toggle_wander":
+                    SetWandering(!_creature.GetIsWandering());
+                    Debug.Log($"[{_creature.gameObject.name}] Wander = {_creature.GetIsWandering()}");
+                    break;
+
+                case "toggle_mating":
+                    SetMating(!_creature.GetIsMating());
+                    Debug.Log($"[{_creature.gameObject.name}] Mating = {_creature.GetIsMating()}");
+                    break;
+
+                case "flee":
+                    SetTamedBehavior(TamedBehavior.Flee);
+                    Debug.Log($"[{_creature.gameObject.name}] TamedBehavior = Flee");
+                    break;
+
+                case "passive":
+                    SetTamedBehavior(TamedBehavior.Passive);
+                    Debug.Log($"[{_creature.gameObject.name}] TamedBehavior = Passive");
+                    break;
+
+                case "neutral":
+                    SetTamedBehavior(TamedBehavior.Neutral);
+                    Debug.Log($"[{_creature.gameObject.name}] TamedBehavior = Neutral");
+                    break;
+
+                case "attack_owner_target":
+                    SetTamedBehavior(TamedBehavior.AttackOwnerTarget);
+                    Debug.Log($"[{_creature.gameObject.name}] TamedBehavior = AttackOwnerTarget");
+                    break;
+
+                case "aggressive":
+                    SetTamedBehavior(TamedBehavior.Aggressive);
+                    Debug.Log($"[{_creature.gameObject.name}] TamedBehavior = Aggressive");
+                    break;
+
+                // Действия
                 case "ride":
                     if (_creature.Riding.IsRidden)
                         _creature.Riding.ForceDismount();
@@ -81,57 +198,17 @@ namespace Assets.Scripts.Creatures.Components
                     }
                     break;
 
-                case "toggle_follow":
-                    SetTamedFollowing(!_creature.isFollowing);
-                    Debug.Log($"[{gameObject.name}] Follow = {_creature.isFollowing}");
-                    break;
-
-                case "toggle_wander":
-                    SetTamedWandering(!_creature.isWandering);
-                    Debug.Log($"[{gameObject.name}] Wander = {_creature.isWandering}");
-                    break;
-
-                case "toggle_mating":
-                    SetTamedMating(!_creature.isMating);
-                    Debug.Log($"[{gameObject.name}] Mating = {_creature.isMating}");
-                    break;
-
                 case "open_inventory":
                     _creature.Interactable.OpenInventory();
-                    Debug.Log($"[{gameObject.name}] OpenInventory");
-                    break;
-
-                case "flee":
-                    SetTamedBehavior(TamedBehavior.Flee);
-                    Debug.Log($"[{gameObject.name}] TamedBehavior = Flee");
-                    break;
-
-                case "passive":
-                    SetTamedBehavior(TamedBehavior.Passive);
-                    Debug.Log($"[{gameObject.name}] TamedBehavior = Passive");
-                    break;
-
-                case "neutral":
-                    SetTamedBehavior(TamedBehavior.Neutral);
-                    Debug.Log($"[{gameObject.name}] TamedBehavior = Neutral");
-                    break;
-
-                case "attack_owner_target":
-                    SetTamedBehavior(TamedBehavior.AttackOwnerTarget);
-                    Debug.Log($"[{gameObject.name}] TamedBehavior = AttackOwnerTarget");
-                    break;
-
-                case "aggressive":
-                    SetTamedBehavior(TamedBehavior.Aggressive);
-                    Debug.Log($"[{gameObject.name}] TamedBehavior = Aggressive");
+                    Debug.Log($"[{_creature.gameObject.name}] OpenInventory");
                     break;
 
                 case "pick_up":
-                    Debug.Log($"[{gameObject.name}] Pick up (TODO)");
+                    Debug.Log($"[{_creature.gameObject.name}] Pick up (TODO)");
                     break;
 
                 case "rename":
-                    Debug.Log($"[{gameObject.name}] Rename (TODO)");
+                    Debug.Log($"[{_creature.gameObject.name}] Rename (TODO)");
                     break;
 
                 case "unclaim":
@@ -139,7 +216,7 @@ namespace Assets.Scripts.Creatures.Components
                     break;
 
                 default:
-                    Debug.LogWarning($"[{gameObject.name}] Неизвестное действие: {actionId}");
+                    Debug.LogWarning($"[{_creature.gameObject.name}] Неизвестное действие: {actionId}");
                     break;
             }
 
@@ -154,15 +231,12 @@ namespace Assets.Scripts.Creatures.Components
 
         public string GetRadialRadioValue(string radioGroupId)
         {
-            switch (radioGroupId)
+            return radioGroupId switch
             {
-                case "behavior":
-                    return TamedBehaviorToId(_creature.tamedBehavior);
-                case "follow_distance":
-                    return FollowDistanceToId(_creature.tamedFollowDistance);
-                default:
-                    return null;
-            }
+                "behavior" => TamedBehaviorToId(_creature.GetTamedBehavior()),
+                "follow_distance" => FollowDistanceToId(_creature.GetFollowDistance()),
+                _ => null,
+            };
         }
 
         public void SetRadialRadioValue(string radioGroupId, string radioValue)
@@ -170,12 +244,12 @@ namespace Assets.Scripts.Creatures.Components
             switch (radioGroupId)
             {
                 case "behavior":
-                    _creature.tamedBehavior = IdToTamedBehavior(radioValue);
-                    Debug.Log($"[{gameObject.name}] Behavior = {_creature.tamedBehavior}");
+                    SetTamedBehavior(IdToTamedBehavior(radioValue));
+                    Debug.Log($"[{_creature.gameObject.name}] Behavior = {_creature.GetTamedBehavior()}");
                     break;
                 case "follow_distance":
-                    _creature.tamedFollowDistance = IdToFollowDistance(radioValue);
-                    Debug.Log($"[{gameObject.name}] FollowDistance = {_creature.tamedFollowDistance}");
+                    SetFollowDistance(IdToFollowDistance(radioValue));
+                    Debug.Log($"[{_creature.gameObject.name}] FollowDistance = {_creature.GetFollowDistance()}");
                     break;
             }
 
@@ -189,19 +263,14 @@ namespace Assets.Scripts.Creatures.Components
 
         public string GetRadialDynamicLabel(string actionId)
         {
-            switch (actionId)
+            return actionId switch
             {
-                case "toggle_follow":
-                    return _creature.isFollowing ? "Отключить следование" : "Включить следование";
-                case "toggle_wander":
-                    return _creature.isWandering ? "Отключить блуждание" : "Включить блуждание";
-                case "toggle_mating":
-                    return _creature.isMating ? "Отключить спаривание" : "Включить спаривание";
-                case "ride":
-                    return _creature.Riding.IsRidden ? "Спешиться" : "Оседлать";
-                default:
-                    return null;
-            }
+                "toggle_follow" => _creature.GetIsFollowing() ? "Отключить следование" : "Включить следование",
+                "toggle_wander" => _creature.GetIsWandering() ? "Отключить блуждание" : "Включить блуждание",
+                "toggle_mating" => _creature.GetIsMating() ? "Отключить спаривание" : "Включить спаривание",
+                "ride" => _creature.Riding.IsRidden ? "Спешиться" : "Оседлать",
+                _ => null,
+            };
         }
 
         // ==========================================
@@ -210,59 +279,59 @@ namespace Assets.Scripts.Creatures.Components
 
         public static string TamedBehaviorToId(TamedBehavior value)
         {
-            switch (value)
+            return value switch
             {
-                case TamedBehavior.Passive: return "passive";
-                case TamedBehavior.Flee: return "flee";
-                case TamedBehavior.Neutral: return "neutral";
-                case TamedBehavior.AttackOwnerTarget: return "attack_owner_target";
-                case TamedBehavior.Aggressive: return "aggressive";
-                default: return "neutral";
-            }
+                TamedBehavior.Passive => "passive",
+                TamedBehavior.Flee => "flee",
+                TamedBehavior.Neutral => "neutral",
+                TamedBehavior.AttackOwnerTarget => "attack_owner_target",
+                TamedBehavior.Aggressive => "aggressive",
+                _ => "neutral",
+            };
         }
 
         public static TamedBehavior IdToTamedBehavior(string id)
         {
-            switch (id)
+            return id switch
             {
-                case "passive": return TamedBehavior.Passive;
-                case "flee": return TamedBehavior.Flee;
-                case "neutral": return TamedBehavior.Neutral;
-                case "attack_owner_target": return TamedBehavior.AttackOwnerTarget;
-                case "aggressive": return TamedBehavior.Aggressive;
-                default: return TamedBehavior.Neutral;
-            }
+                "passive" => TamedBehavior.Passive,
+                "flee" => TamedBehavior.Flee,
+                "neutral" => TamedBehavior.Neutral,
+                "attack_owner_target" => TamedBehavior.AttackOwnerTarget,
+                "aggressive" => TamedBehavior.Aggressive,
+                _ => TamedBehavior.Neutral,
+            };
         }
 
         public static string FollowDistanceToId(FollowDistance value)
         {
-            switch (value)
+            return value switch
             {
-                case FollowDistance.Lowest: return "lowest";
-                case FollowDistance.Low: return "low";
-                case FollowDistance.Medium: return "medium";
-                case FollowDistance.High: return "high";
-                case FollowDistance.Highest: return "highest";
-                default: return "medium";
-            }
+                FollowDistance.Lowest => "lowest",
+                FollowDistance.Low => "low",
+                FollowDistance.Medium => "medium",
+                FollowDistance.High => "high",
+                FollowDistance.Highest => "highest",
+                _ => "medium",
+            };
         }
 
         public static FollowDistance IdToFollowDistance(string id)
         {
-            switch (id)
+            return id switch
             {
-                case "lowest": return FollowDistance.Lowest;
-                case "low": return FollowDistance.Low;
-                case "medium": return FollowDistance.Medium;
-                case "high": return FollowDistance.High;
-                case "highest": return FollowDistance.Highest;
-                default: return FollowDistance.Medium;
-            }
+                "lowest" => FollowDistance.Lowest,
+                "low" => FollowDistance.Low,
+                "medium" => FollowDistance.Medium,
+                "high" => FollowDistance.High,
+                "highest" => FollowDistance.Highest,
+                _ => FollowDistance.Medium,
+            };
         }
 
         public string TamedBehaviorToText()
         {
-            var id = TamedBehaviorToId(_creature.tamedBehavior);
+            var id = TamedBehaviorToId(_creature.GetTamedBehavior());
 
             if (_creature.TryGetComponent<Interactables.RadialMenu>(out var menu))
             {

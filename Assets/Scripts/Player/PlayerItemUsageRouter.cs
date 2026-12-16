@@ -44,10 +44,10 @@ namespace Assets.Scripts.Player
         /// </summary>
         private void Awake()
         {
-            _equipment     = GetComponent<PlayerEquipment>();
-            _buildMode     = GetComponent<PlayerBuildMode>();
-            _itemUsage     = GetComponent<PlayerItemUsageSystem>();
-            _progress      = GetComponent<PlayerProgress>();
+            _equipment = GetComponent<PlayerEquipment>();
+            _buildMode = GetComponent<PlayerBuildMode>();
+            _itemUsage = GetComponent<PlayerItemUsageSystem>();
+            _progress = GetComponent<PlayerProgress>();
 
             if (_equipment == null)
                 Debug.LogError($"[PlayerItemUsageRouter] PlayerEquipment is missing on {gameObject.name}!", this);
@@ -66,10 +66,10 @@ namespace Assets.Scripts.Player
         public void Bind(PlayerEquipment equipment, PlayerBuildMode buildMode,
                          PlayerItemUsageSystem itemUsage, PlayerProgress progress)
         {
-            _equipment = equipment  != null ? equipment  : _equipment;
-            _buildMode = buildMode  != null ? buildMode  : _buildMode;
-            _itemUsage = itemUsage  != null ? itemUsage  : _itemUsage;
-            _progress  = progress   != null ? progress   : _progress;
+            _equipment = equipment != null ? equipment : _equipment;
+            _buildMode = buildMode != null ? buildMode : _buildMode;
+            _itemUsage = itemUsage != null ? itemUsage : _itemUsage;
+            _progress = progress != null ? progress : _progress;
             _isBound = true;
         }
 
@@ -220,11 +220,9 @@ namespace Assets.Scripts.Player
             // Наркотик → torpor
             if (config != null && config.narcoticItem != null && slot.item == config.narcoticItem)
             {
-                chestUI.Data.RemoveItemFromSlot(localIndex, 1);
-                creature.AddTorpor(config.narcoticTorporAmount);
-
-                if (!string.IsNullOrEmpty(creature.TamingInstanceId))
-                    TamingManager.Instance?.UpdateSave(creature.TamingInstanceId);
+                // ВРЕМЕННЫЙ ТРАНСПОРТ (до NetworkList): RPC на сервер, локально не удаляем.
+                // TODO: заменить на NetworkList (синхронизация инвентаря существа).
+                creature.NetState?.RequestUseNarcoticServerRpc(slot.item.Id);
 
                 NotificationManager.Instance?.Show(
                     $"Наркотик: {usedItem.itemName}. Torpor: {creature.torpor:F0}/{creature.maxTorpor:F0}",

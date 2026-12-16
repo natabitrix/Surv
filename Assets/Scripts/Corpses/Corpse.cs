@@ -491,35 +491,51 @@ namespace Assets.Scripts.Corpses
         public void OnHarvestComplete()
         {
             if (_isDepleted) return;
+
+            bool isServer = Unity.Netcode.NetworkManager.Singleton == null
+                            || Unity.Netcode.NetworkManager.Singleton.IsServer;
+
+            // 1. Визуал — на всех машинах (клиент и сервер)
             _isDepleted = true;
             IsHarvested = true;
 
-            // ПРАВКА (Пункт 11b-5): труп будет уничтожен через 0.5 сек —
-            // закрываем окно СРАЗУ, а не в OnDestroy. Иначе игрок полсекунды
-            // дёргает слоты источника, который вот-вот исчезнет.
             ChestUIManager.Instance?.CloseForDestroyedSource(this);
-
             if (animator != null) animator.SetTrigger("BreakLast");
             shatterer?.LastBreak();
 
-            bool hasLoot = HasLootInInventory();
-            if (hasLoot)
+            // 2. Серверная часть — только на сервере
+            if (isServer)
             {
-                CreateLootBag();
-            }
+                bool hasLoot = HasLootInInventory();
+                if (hasLoot)
+                {
+                    CreateLootBag();
+                }
 
-            if (_despawnCoroutine != null)
-            {
-                StopCoroutine(_despawnCoroutine);
-                _despawnCoroutine = null;
-            }
+                if (_despawnCoroutine != null)
+                {
+                    StopCoroutine(_despawnCoroutine);
+                    _despawnCoroutine = null;
+                }
 
-            if (CorpseManager.Instance != null && !string.IsNullOrEmpty(InstanceId))
-            {
-                CorpseManager.Instance.UnregisterCorpse(InstanceId);
-            }
+                if (CorpseManager.Instance != null && !string.IsNullOrEmpty(InstanceId))
+                {
+                    CorpseManager.Instance.UnregisterCorpse(InstanceId);
+                }
 
-            Destroy(gameObject, 0.5f);
+                // Уничтожение сетевого объекта — через Despawn (NGO сам удалит у клиентов)
+                var netObj = GetComponent<Unity.Netcode.NetworkObject>();
+                if (netObj != null && netObj.IsSpawned)
+                {
+                    netObj.Despawn(destroy: true);
+                }
+                else
+                {
+                    Destroy(gameObject, 0.5f);
+                }
+            }
+            // На клиенте: ничего не Destroy. Сервер сделает Despawn — NGO удалит объект
+            // у всех клиентов. Визуал (BreakLast) уже проигран.
         }
 
         private bool HasLootInInventory()

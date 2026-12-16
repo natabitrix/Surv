@@ -40,10 +40,10 @@ namespace Assets.Scripts.Player
         /// </summary>
         private void Awake()
         {
-            _equipment       = GetComponent<PlayerEquipment>();
-            _progress        = GetComponent<PlayerProgress>();
+            _equipment = GetComponent<PlayerEquipment>();
+            _progress = GetComponent<PlayerProgress>();
             _playerController = GetComponent<PlayerController>();
-            _cameraManager   = GetComponent<CameraManager>();
+            _cameraManager = GetComponent<CameraManager>();
 
             if (_equipment == null)
                 Debug.LogError($"[PlayerRangedCombat] PlayerEquipment is missing on {gameObject.name}!", this);
@@ -62,10 +62,10 @@ namespace Assets.Scripts.Player
         public void Bind(PlayerEquipment equipment, PlayerProgress progress,
                          PlayerController controller, CameraManager camera)
         {
-            _equipment       = equipment != null ? equipment : _equipment;
-            _progress        = progress  != null ? progress  : _progress;
+            _equipment = equipment != null ? equipment : _equipment;
+            _progress = progress != null ? progress : _progress;
             _playerController = controller != null ? controller : _playerController;
-            _cameraManager   = camera    != null ? camera    : _cameraManager;
+            _cameraManager = camera != null ? camera : _cameraManager;
             _isBound = true;
         }
 

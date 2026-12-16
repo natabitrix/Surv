@@ -30,8 +30,8 @@ namespace Assets.Scripts.Player
         private float _torpor;
 
         [Header("Consumption Rates")]
-        [SerializeField] private float _foodLossPerSecond = 0.05f;
-        [SerializeField] private float _waterLossPerSecond = 0.07f;
+        [SerializeField] private float _foodLossPerSecond = 0.01f;
+        [SerializeField] private float _waterLossPerSecond = 0.02f;
         [SerializeField] private float _staminaLossPerSecondAtMaxSpeed = 2f;
         [SerializeField] private float _oxygenLossPerSecondUnderwater = 3f;
         [SerializeField] private float _healthLossPerSecondWhenCritical = 1f;
@@ -110,17 +110,17 @@ namespace Assets.Scripts.Player
 
                     // Ставим флаги, чтобы MarkReady() не ругался, 
                     // хотя сам процесс инициализации прерывается.
-                    _isConfigured = true; 
+                    _isConfigured = true;
                     _isDead = true;
 
                     // Не запускаем рутину создания трупа!
                     // Труп уже существует в мире (загружен CorpseManager).
                     // Просто отключаем игрока и готовим UI.
                     KillWithoutCorpse();
-                    
+
                     // ВАЖНО: выходим из Configure, чтобы не идти дальше по обычной логике
                     // MarkReady() здесь не нужен, так как Update() будет выходить по _isDead
-                    return; 
+                    return;
                 }
             }
             else
@@ -233,6 +233,7 @@ namespace Assets.Scripts.Player
                 pc.BuildMode.ExitBuildMode();
 
             TogglePlayerActive(pc, false);
+            pc.ClearCurrentCombatTarget();
 
             // Страховка: ждём менеджер трупов, а не теряем труп и инвентарь.
             if (CorpseManager.Instance == null)
@@ -297,6 +298,7 @@ namespace Assets.Scripts.Player
 
             // 1. Отключаем все системы игрока (как в OnPlayerDeathRoutine)
             TogglePlayerActive(pc, false);
+            pc.ClearCurrentCombatTarget();
 
             // 2. Ставим флаг смерти, чтобы Update() не пытался убить снова
             _isDead = true;
@@ -310,10 +312,10 @@ namespace Assets.Scripts.Player
         private IEnumerator DelayedShowDeathScreenForPreLoaded()
         {
             // Ждём, пока WorldBootstrap закончит загрузку чанков/трупов
-            yield return new WaitUntil(() => 
-                WorldBootstrap.Instance == null || 
+            yield return new WaitUntil(() =>
+                WorldBootstrap.Instance == null ||
                 !WorldBootstrap.Instance.IsLoadingInProgress());
-            
+
             ShowDeathUI();
             OnPlayerDied?.Invoke();
         }
@@ -345,14 +347,14 @@ namespace Assets.Scripts.Player
 
             // 3. Перечитываем данные персонажа (уровень, энграммы, инвентарь).
             // Внутри LoadData() увидит isDead=false и пройдет по обычной ветке.
-            _progress.ReloadFromFile(); 
+            _progress.ReloadFromFile();
 
             // 4. Рассчитываем целевую позицию возрождения.
             // Если regionId не передан — используем дефолтный путь (первый регион).
-            var request = !string.IsNullOrEmpty(regionId) 
-                ? RespawnRequest.ForRegion(regionId) 
+            var request = !string.IsNullOrEmpty(regionId)
+                ? RespawnRequest.ForRegion(regionId)
                 : RespawnRequest.ForNewPlayer();
-            
+
             Vector3 respawnPos = SpawnPointRegistry.Resolve(request);
 
             // 5. Применяем позицию к контроллеру.
@@ -361,7 +363,7 @@ namespace Assets.Scripts.Player
             {
                 pc.transform.position = respawnPos;
                 // Сбрасываем вертикальную скорость и поворот, чтобы игрок стоял ровно
-                pc.transform.rotation = Quaternion.identity; 
+                pc.transform.rotation = Quaternion.identity;
             }
 
             // 6. Гарантированный сброс статов выживания на максимумы (как в ARK после респавна).
@@ -378,7 +380,7 @@ namespace Assets.Scripts.Player
 
             // 8. Финальное сохранение свежего состояния (позиция спавна + полные статы).
             _progress.Save("PlayerSurvivalSystem.Respawn.PostReset");
-            
+
             OnPlayerRespawned?.Invoke();
         }
 
@@ -513,13 +515,23 @@ namespace Assets.Scripts.Player
             OnSurvivalStatsChanged?.Invoke();
         }
 
-        public void TakeDamage(float damage)
+        /// <summary>
+        /// Наносит урон игроку. attackerCreature (опционально) запоминается
+        /// в PlayerController для питомцев AttackOwnerTarget.
+        /// </summary>
+        public void TakeDamage(float damage, Creature attackerCreature = null)
         {
             _health = Mathf.Max(0f, _health - damage);
             OnSurvivalStatsChanged?.Invoke();
 
             if (damage > 0f)
                 OnPlayerDamaged?.Invoke(damage);
+
+            if (attackerCreature != null)
+            {
+                var pc = GetComponent<PlayerController>();
+                pc?.NotifyAttackedBy(attackerCreature);
+            }
         }
 
         public void AddTorpor(float amount)

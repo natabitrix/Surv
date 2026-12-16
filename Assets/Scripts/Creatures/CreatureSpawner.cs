@@ -190,6 +190,8 @@ namespace Assets.Scripts.Core
             {
                 creatureScript.SetTarget(targetPlayer.transform);
                 creatureScript.OnDeath += OnCreatureDied;
+                creatureScript.OnTamed += OnCreatureTamed;
+                
             }
         }
 
@@ -297,20 +299,30 @@ namespace Assets.Scripts.Core
 
         private void OnCreatureDied(Creature entity)
         {
-            if (entity == null)
-                return;
+            if (entity == null) return;
 
             GameObject go = entity.gameObject;
 
             if (spawnedCreatures.Remove(go))
             {
                 entity.OnDeath -= OnCreatureDied;
-
-                // Ключевое: слот уйдёт в задержку, а не освободится мгновенно.
+                entity.OnTamed -= OnCreatureTamed;
                 QueueRespawnSlot();
             }
+        }
 
-            // Здесь НЕ уничтожаем объект — труп/despawn управляется системой смерти.
+        private void OnCreatureTamed(Creature entity)
+        {
+            if (entity == null) return;
+
+            GameObject go = entity.gameObject;
+
+            if (spawnedCreatures.Remove(go))
+            {
+                entity.OnDeath -= OnCreatureDied;
+                entity.OnTamed -= OnCreatureTamed;
+                QueueRespawnSlot();
+            }
         }
 
         private void CleanupDestroyedReferences()
@@ -331,6 +343,7 @@ namespace Assets.Scripts.Core
                 if (creature != null && creature.IsDead())
                 {
                     creature.OnDeath -= OnCreatureDied;
+                    creature.OnTamed -= OnCreatureTamed;
                     spawnedCreatures.RemoveAt(i);
                     QueueRespawnSlot();
                 }
@@ -403,7 +416,10 @@ namespace Assets.Scripts.Core
                 Creature creature = go.GetComponent<Creature>();
 
                 if (creature != null)
+                {
                     creature.OnDeath -= OnCreatureDied;
+                    creature.OnTamed -= OnCreatureTamed;
+                }
 
                 if (IsNgoRunning() && NetworkManager.Singleton.IsServer)
                 {

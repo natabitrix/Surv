@@ -39,7 +39,7 @@ namespace Assets.Scripts.Creatures.Taming
         public bool isWandering;
         public bool isMating;
         public TamedBehavior tamedBehavior = TamedBehavior.Neutral;
-        public FollowDistance tamedFollowDistance = FollowDistance.Medium;
+        public FollowDistance followDistance = FollowDistance.Medium;
 
         // Время
         public long savedAtTime;
