@@ -245,14 +245,14 @@ namespace Assets.Scripts.Core
                 {
                     PlayerController player = PlayerController.AllPlayers[(startIndex + i) % count];
 
-                    if (player != null && player.IsAlive())
+                    if (player != null && player.IsAliveSynced())
                         return player;
                 }
             }
 
             PlayerController localPlayer = PlayerController.LocalPlayer;
 
-            if (localPlayer != null && localPlayer.IsAlive())
+            if (localPlayer != null && localPlayer.IsAliveSynced())
                 return localPlayer;
 
             return null;

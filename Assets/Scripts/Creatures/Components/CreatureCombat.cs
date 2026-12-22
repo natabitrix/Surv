@@ -27,6 +27,7 @@ namespace Assets.Scripts.Creatures.Components
     {
         private Creature _creature;
         private CreatureNetworkState _netState;
+        private static bool IsServer => NetworkManager.Singleton == null || NetworkManager.Singleton.IsServer;
 
         // === Цель атаки ===
         private CreatureTargeting.TargetResult? _currentTarget;
@@ -246,15 +247,16 @@ namespace Assets.Scripts.Creatures.Components
             if (animator != null)
                 animator.SetTrigger(_creature.AnimIDAttack);
             else
-                Invoke(nameof(DealDamageToTarget), 0.5f);
+                Invoke(nameof(CombatDealDamageToTarget), 0.5f);
 
             Invoke(nameof(ResetAttackState), _creature.AttackCooldown);
         }
 
         /// <summary>Вызывается из Animation Event (или через Invoke).</summary>
-        public void DealDamageToTarget()
+        public void CombatDealDamageToTarget()
         {
             if (_creature == null) return;
+            if (!IsServer) return;
 
             // 1. Верхом: бьём скиллом вокруг себя
             if (_creature.tamed && _creature.Riding != null && _creature.Riding.IsRidden)
@@ -305,21 +307,44 @@ namespace Assets.Scripts.Creatures.Components
                         return;
                     }
 
-                    var survival = target.Player.GetComponent<PlayerSurvivalSystem>();
-                    if (survival != null)
+                    // === ИСПРАВЛЕНИЕ: Урон по игроку через PlayerNetworkState (Server-Authoritative) ===
+                    // PlayerSurvivalSystem на сервере у болванчиков не инициализирован (_health=0),
+                    // поэтому используем только NetworkVariable как источник истины.
+                    var netState = target.Player.GetComponent<PlayerNetworkState>();
+                    if (netState != null && netState.IsSpawned && netState.Health.Value > 0f)
                     {
-                        survival.TakeDamage(_creature.AttackDamage, _creature);
+                        float newHealth = Mathf.Max(0f, netState.Health.Value - _creature.AttackDamage);
+                        netState.SetHealth(newHealth);
+
+                        // Запоминаем атакующего для AI питомцев (AttackOwnerTarget)
+                        // PlayerController на сервере существует и работает корректно
+                        var pc = target.Player.GetComponent<PlayerController>();
+                        pc?.NotifyAttackedBy(_creature);
+                        
+                        // Визуальный фидбек (попадание) реплицируется отдельно через RPC,
+                        // но здесь мы можем вызвать его для consistency, если нужно.
+                        // Однако TakeDamageServerOnly уже вызывает PlayDamageFeedbackClientRpc.
+                        // Для игрока визуал урона обрабатывается в PlayerSurvivalSystem.OnPlayerDamaged
+                        // который подписан на изменения Health через SetHealthFromNetwork.
                         return;
+                    }
+                    
+                    // Fallback: если NetworkState отсутствует (синглплеер или ошибка спавна)
+                    // В синглплеере PlayerSurvivalSystem инициализирован корректно
+                    if (NetworkManager.Singleton == null)
+                    {
+                        var survival = target.Player.GetComponent<PlayerSurvivalSystem>();
+                        survival?.TakeDamage(_creature.AttackDamage, _creature);
                     }
                 }
             }
 
             // 3. Fallback: цель не задана — бьём LocalPlayer (старое поведение)
-            var pc = PlayerController.LocalPlayer;
-            if (pc != null && pc.IsMounted && pc.RidingController != null &&
-                pc.RidingController.CurrentMount != null)
+            var lp = PlayerController.LocalPlayer;
+            if (lp != null && lp.IsMounted && lp.RidingController != null &&
+                lp.RidingController.CurrentMount != null)
             {
-                var mountCreature = pc.RidingController.CurrentMount.GetComponent<Creature>();
+                var mountCreature = lp.RidingController.CurrentMount.GetComponent<Creature>();
                 if (mountCreature != null && mountCreature.IsAlive())
                 {
                     mountCreature.TakeDamage(_creature.AttackDamage, 0f, null, null, null, CombatMember.Wild);
@@ -327,12 +352,16 @@ namespace Assets.Scripts.Creatures.Components
                 }
             }
 
-            if (pc != null)
+            if (lp != null)
             {
-                var targetPlayer = pc.GetComponent<PlayerSurvivalSystem>();
+                var targetPlayer = lp.GetComponent<PlayerSurvivalSystem>();
                 if (targetPlayer != null)
+                {
                     targetPlayer.TakeDamage(_creature.AttackDamage, _creature);
+                }
+                    
             }
+
         }
 
         public void ResetAttackState()
@@ -408,7 +437,7 @@ namespace Assets.Scripts.Creatures.Components
 
         /// <summary>
         /// Атака по команде игрока (когда он сидит верхом).
-        /// Не ищет цели сама — урон наносится через Animation Event (DealDamageToTarget).
+        /// Не ищет цели сама — урон наносится через Animation Event (CombatDealDamageToTarget).
         /// </summary>
         public void AttackFromRider()
         {
@@ -422,7 +451,7 @@ namespace Assets.Scripts.Creatures.Components
             if (animator != null)
                 animator.SetTrigger(_creature.AnimIDAttack);
             else
-                Invoke(nameof(DealDamageToTarget), 0.5f);
+                Invoke(nameof(CombatDealDamageToTarget), 0.5f);
 
             Invoke(nameof(ResetAttackState), _creature.RideAttackCooldown);
         }

@@ -102,13 +102,13 @@ namespace Assets.Scripts.Creatures.Components
             }
 
             // === Follow / Wander / Idle ===
-            if (_creature.GetIsFollowing() && _creature.PlayerTransform != null)
+            if (_creature.GetIsFollowing() && ResolveOwnerPlayer() != null)
             {
                 FollowOwner();
                 return;
             }
 
-            if (_creature.GetIsMating())
+            if (_creature.GetIsWandering())
             {
                 WanderTamed();
                 return;
@@ -187,17 +187,16 @@ namespace Assets.Scripts.Creatures.Components
         /// </summary>
         private bool HandleAttackOwnerTarget()
         {
-            if (_creature.PlayerTransform == null) return false;
+            var owner = ResolveOwnerPlayer();
+            if (owner == null) return false;
 
-            float playerDist = Vector3.Distance(transform.position, _creature.PlayerTransform.position);
+            float playerDist = Vector3.Distance(transform.position, owner.transform.position);
             float ownerRadius = _creature.Data.combatProps.ownerProtectRadius;
-
             if (playerDist > ownerRadius) return false;
 
             var combat = _creature.Combat;
             if (combat == null) return false;
 
-            // 1. Цель хозяина (TODO в Targeting) + враги рядом с хозяином
             var result = _creature.Targeting.FindTarget(
                 CreatureTargeting.TargetFilter.TamedOwnerTarget, ownerRadius);
 
@@ -207,7 +206,6 @@ namespace Assets.Scripts.Creatures.Components
                 combat.ChaseAndAttack(result.Value.Transform);
                 return true;
             }
-
             return false;
         }
 
@@ -308,10 +306,12 @@ namespace Assets.Scripts.Creatures.Components
 
         private void FollowOwner()
         {
+            var owner = ResolveOwnerPlayer();
+            if (owner == null) return;
+
             float stopDist = GetFollowStopDistance();
             float chaseDist = stopDist + FOLLOW_CHASE_EXTRA;
-
-            float dist = Vector3.Distance(transform.position, _creature.PlayerTransform.position);
+            float dist = Vector3.Distance(transform.position, owner.transform.position);
 
             var agent = _creature.Agent;
             if (agent == null) return;
@@ -320,12 +320,23 @@ namespace Assets.Scripts.Creatures.Components
             {
                 agent.isStopped = false;
                 agent.speed = _creature.Data.baseStats.maxSpeed;
-                agent.SetDestination(_creature.PlayerTransform.position);
+                agent.SetDestination(owner.transform.position);
             }
             else if (dist <= stopDist)
             {
                 agent.isStopped = true;
             }
+        }
+
+        /// <summary>Находит PlayerController владельца по ownerPlayerId (не ближайшего).</summary>
+        private PlayerController ResolveOwnerPlayer()
+        {
+            if (string.IsNullOrEmpty(_creature.ownerPlayerId)) return null;
+            foreach (var p in PlayerController.AllPlayers)
+            {
+                if (p != null && p.PlayerId == _creature.ownerPlayerId) return p;
+            }
+            return null;
         }
 
         private float GetFollowStopDistance()

@@ -19,6 +19,8 @@ namespace Assets.Scripts.Player
     public class PlayerSurvivalSystem : MonoBehaviour
     {
         private PlayerProgress _progress;
+        private PlayerNetworkState _netState;
+        private bool _statsDirty = false;
 
         // === Текущие значения ===
         private float _health;
@@ -30,21 +32,21 @@ namespace Assets.Scripts.Player
         private float _torpor;
 
         [Header("Consumption Rates")]
-        [SerializeField] private float _foodLossPerSecond = 0.01f;
-        [SerializeField] private float _waterLossPerSecond = 0.02f;
-        [SerializeField] private float _staminaLossPerSecondAtMaxSpeed = 2f;
-        [SerializeField] private float _oxygenLossPerSecondUnderwater = 3f;
-        [SerializeField] private float _healthLossPerSecondWhenCritical = 1f;
+        private float _foodLossPerSecond = 0.01f;
+        private float _waterLossPerSecond = 0.02f;
+        private float _staminaLossPerSecondAtMaxSpeed = 2f;
+        private float _oxygenLossPerSecondUnderwater = 3f;
+        private float _healthLossPerSecondWhenCritical = 1f;
 
         [Header("Recovery")]
-        [SerializeField] private float _staminaRecoveryPerSecond = 20f;
-        [SerializeField] private float _oxygenRecoveryPerSecond = 20f;
-        [SerializeField] private float _healthRecoveryPerSecond = 1f;
+        private float _staminaRecoveryPerSecond = 20f;
+        private float _oxygenRecoveryPerSecond = 20f;
+        private float _healthRecoveryPerSecond = 1f;
 
         [Header("Death Timing")]
         [Tooltip("Задержка перед показом экрана смерти (сек). " +
                  "Даёт ragdoll упасть. Не зависит от Time.timeScale.")]
-        [SerializeField] private float _deathScreenDelay = 2.5f;
+        private float _deathScreenDelay = 2.5f;
 
         // === Состояния ===
         public bool IsUnderwater { get; set; } = false;
@@ -76,6 +78,8 @@ namespace Assets.Scripts.Player
         private bool _isReady = false;        // разрешена обработка смерти в Update
         private Coroutine _consumptionRoutine;
 
+        public bool IsConfigured() => _isConfigured;
+
         // === СОБЫТИЯ ===
         public event Action OnSurvivalStatsChanged;
         public event Action<float> OnPlayerDamaged;
@@ -85,10 +89,10 @@ namespace Assets.Scripts.Player
         private void Awake()
         {
             _progress = GetComponent<PlayerProgress>();
+            _netState = GetComponent<PlayerNetworkState>();
             if (_progress == null)
-            {
                 Debug.LogError("[PlayerSurvivalSystem] PlayerProgress not found on this player!", this);
-            }
+
             // Debug.Log("===ЗАГРУЗКА===: PlayerSurvivalSystem Awake");
         }
 
@@ -132,6 +136,59 @@ namespace Assets.Scripts.Player
 
             _isConfigured = true;
             _isDead = false;
+            _statsDirty = true;
+
+
+            SyncToNetwork();
+
+            // Debug.Log($"[Configure client] _health={_health}, MaxHealth={MaxHealth}, _progress={_progress != null}, statLevels={(_progress != null ? _progress.GetStatLevel(StatType.Health) : -1)}");
+
+            // Клиент: сообщить серверу начальные статы из сейва (Health/Stamina/Food/etc.).
+            // Хост — он сам сервер, SyncToNetwork уже применил; RPC не нужен.
+            if (_netState != null && _netState.IsSpawned && !_netState.IsServer)
+            {
+                string name = _progress != null && _progress.IsIdentityReady ? LocalProfileDisplayNameSafe() : "";
+                _netState.RequestInitialStatsServerRpc(
+                    _health, MaxHealth, _stamina, _food, _water, _oxygen, _torpor,
+                    new Unity.Collections.FixedString64Bytes(name),
+                    _progress != null ? _progress.Level : 1);
+
+                // === СЕТЕВОЙ ИНВЕНТАРЬ: клиент шлёт начальное состояние на сервер ===
+                if (_netState != null && _netState.IsSpawned && !_netState.IsServer)
+                {
+                    var invNetState = GetComponent<PlayerInventoryNetworkState>();
+                    if (invNetState != null && _progress != null && _progress.IsIdentityReady)
+                    {
+                        // Сериализуем main + hotbar + карту хотбара + экипировку
+                        var mainSlots = SerializeInventoryData(_progress.mainInventoryData);
+                        var hotbarSlots = SerializeInventoryData(_progress.hotbarInventoryData);
+                        string hotbarMapJson = Newtonsoft.Json.JsonConvert.SerializeObject(
+                            GetHotbarSlotMap(_progress));
+                        int equippedIndex = -1;
+                        SlotOwner equippedOwner = SlotOwner.Hotbar;
+
+                        var equipment = GetComponent<PlayerEquipment>();
+                        if (equipment != null && equipment.IsEquipped)
+                        {
+                            equippedIndex = equipment.EquippedSlotIndex;
+                            equippedOwner = equippedIndex < 10 ? SlotOwner.Hotbar : SlotOwner.Inventory;
+                        }
+
+                        invNetState.RequestInitialInventoryServerRpc(
+                            mainSlots,
+                            hotbarSlots,
+                            new Unity.Collections.FixedString512Bytes(hotbarMapJson),
+                            equippedIndex,
+                            equippedOwner);
+                    }
+                }
+            }
+        }
+
+        private static string LocalProfileDisplayNameSafe()
+        {
+            return Profile.LocalProfile.HasCharacter
+                ? Profile.LocalProfile.DisplayName : "";
         }
 
         private IEnumerator DelayedShowDeathScreen()
@@ -193,11 +250,71 @@ namespace Assets.Scripts.Player
             _oxygen = MaxOxygen;
             _weight = 0f;
             _torpor = 0f;
+
+            _statsDirty = true;
+        }
+
+        /// <summary>
+        /// Единая точка синхронизации статов на сервер.
+        /// Пишет Health/IsAlive/Stamina/Food/Water/Oxygen/Torpor/MaxHealth.
+        /// Вызывать: при изменениях (флаг _statsDirty) + раз в 0.1 с в UpdateSurvivalStats.
+        /// </summary>
+        private void SyncToNetwork()
+        {
+            if (_netState == null) return;
+            if (!_netState.IsServer) return;
+            if (!_statsDirty) return;
+
+            _netState.SetMaxHealth(MaxHealth);
+            _netState.SetHealth(_health);
+            _netState.SetStamina(_stamina);
+            _netState.SetFood(_food);
+            _netState.SetWater(_water);
+            _netState.SetOxygen(_oxygen);
+            _netState.SetTorpor(_torpor);
+            // IsAlive синхронно с Health (внутри SetHealth).
+
+            _statsDirty = false;
         }
 
         // ==========================================
-        // === СМЕРТЬ ===
+        // === ИНВЕНТАРЬ ===
         // ==========================================
+        private static InventoryNetworkState.SlotData[] SerializeInventoryData(InventoryData data)
+        {
+            if (data?.slots == null) return System.Array.Empty<InventoryNetworkState.SlotData>();
+            var result = new InventoryNetworkState.SlotData[data.slots.Count];
+            for (int i = 0; i < data.slots.Count; i++)
+            {
+                var slot = data.slots[i];
+                if (slot == null || slot.IsEmpty)
+                {
+                    result[i] = new InventoryNetworkState.SlotData
+                    { ItemId = default, Count = 0, Durability = -1f };
+                }
+                else
+                {
+                    result[i] = new InventoryNetworkState.SlotData
+                    {
+                        ItemId = new Unity.Collections.FixedString64Bytes(slot.item?.Id ?? ""),
+                        Count = slot.count,
+                        Durability = slot.currentDurability
+                    };
+                }
+            }
+            return result;
+        }
+
+        private static Dictionary<string, int> GetHotbarSlotMap(PlayerProgress progress)
+        {
+            // hotbarSlotMap приватный — используем reflection или добавляем геттер.
+            // Для простоты: возвращаем пустой словарь, если нет доступа.
+            var field = typeof(PlayerProgress).GetField("hotbarSlotMap",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (field?.GetValue(progress) is Dictionary<string, int> map)
+                return map;
+            return new Dictionary<string, int>();
+        }
 
         /// <summary>
         /// Проверка условия смерти. Работает только после полной готовности игрока.
@@ -214,6 +331,8 @@ namespace Assets.Scripts.Player
             {
                 _isDead = true;
                 _health = 0f;
+                _statsDirty = true;
+                SyncToNetwork();
                 StopConsumption();
                 StartCoroutine(OnPlayerDeathRoutine());
             }
@@ -304,6 +423,8 @@ namespace Assets.Scripts.Player
             _isDead = true;
             _health = 0f;
             StopConsumption();
+            _statsDirty = true;
+            SyncToNetwork();
 
             // 3. Ждём окончания загрузки мира, затем показываем UI
             StartCoroutine(DelayedShowDeathScreenForPreLoaded());
@@ -382,6 +503,17 @@ namespace Assets.Scripts.Player
             _progress.Save("PlayerSurvivalSystem.Respawn.PostReset");
 
             OnPlayerRespawned?.Invoke();
+
+            _statsDirty = true;
+            SyncToNetwork();
+
+            if (_netState != null && _netState.IsSpawned && !_netState.IsServer)
+            {
+                _netState.RequestInitialStatsServerRpc(
+                    _health, MaxHealth, _stamina, _food, _water, _oxygen, _torpor,
+                    new Unity.Collections.FixedString64Bytes(LocalProfileDisplayNameSafe()),
+                    _progress != null ? _progress.Level : 1);
+            }
         }
 
         private void ShowDeathUI()
@@ -446,6 +578,8 @@ namespace Assets.Scripts.Player
                     _health = Mathf.Min(MaxHealth, _health + _healthRecoveryPerSecond * updateInterval);
 
                 OnSurvivalStatsChanged?.Invoke();
+                _statsDirty = true;
+                SyncToNetwork();
             }
         }
 
@@ -495,6 +629,18 @@ namespace Assets.Scripts.Player
         {
             _health = Mathf.Min(MaxHealth, _health + amount);
             OnSurvivalStatsChanged?.Invoke();
+            _statsDirty = true;
+            SyncToNetwork();
+        }
+
+        /// <summary>
+        /// Применить здоровье с сервера (клиент — OnHealthChanged).
+        /// НЕ вызывает SyncToNetwork.
+        /// </summary>
+        public void SetHealthFromNetwork(float value)
+        {
+            _health = Mathf.Clamp(value, 0f, MaxHealth);
+            OnSurvivalStatsChanged?.Invoke();
         }
 
         public void AddFood(float amount)
@@ -526,6 +672,9 @@ namespace Assets.Scripts.Player
 
             if (damage > 0f)
                 OnPlayerDamaged?.Invoke(damage);
+
+            _statsDirty = true;
+            SyncToNetwork();
 
             if (attackerCreature != null)
             {

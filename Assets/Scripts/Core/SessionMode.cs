@@ -1,3 +1,4 @@
+using Unity.Netcode;
 using UnityEngine;
 
 namespace Assets.Scripts.Core
@@ -21,25 +22,17 @@ namespace Assets.Scripts.Core
         }
 
         /// <summary>
-        /// true — мультиплеер. Пауза и смерть НЕ останавливают Time.timeScale.
-        /// </summary>
-        public static bool IsMultiplayer => _settings != null && _settings.isMultiplayer;
-
-        public static bool IsServer =>
-            !IsMultiplayer || (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsServer);
-
-        /// <summary>
         /// true — если пауза должна останавливать Time.timeScale.
         /// В мультиплеере всегда false.
         /// </summary>
-        public static bool ShouldPauseTimeScale => !IsMultiplayer;
+        public static bool ShouldPauseTimeScale => NetRole.IsSinglePlayer;
 
         /// <summary>
         /// true — если экран смерти должен морозить мир.
         /// В мультиплеере всегда false.
         /// </summary>
         public static bool DeathScreenFreezesWorld =>
-            !IsMultiplayer && _settings != null && _settings.deathScreenFreezesWorld;
+            NetRole.IsSinglePlayer && _settings != null && _settings.deathScreenFreezesWorld;
 
         /// <summary>
         /// Значение Time.timeScale при «паузе» в синглплеере.

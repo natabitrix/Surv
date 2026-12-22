@@ -13,6 +13,7 @@ using Assets.Scripts.Crafting;
 using Assets.Scripts.UI.Notifications;
 using Assets.Scripts.Creatures.Components;
 using Assets.Scripts.Creatures;
+using Unity.Netcode;
 
 
 namespace Assets.Scripts.InventorySystem
@@ -65,10 +66,14 @@ namespace Assets.Scripts.InventorySystem
         private PlayerItemUsageRouter _itemUsageRouter;
 
         // Заменяем ссылки на MonoBehaviour индексами и флагами
-        private bool IsChestSlot => owner == SlotOwner.Chest;
-        private bool IsHotBarSlot => owner == SlotOwner.Hotbar;
-        private bool IsMainInventorySlot => owner == SlotOwner.Inventory;
-        private bool IsPlayerSlot => IsMainInventorySlot || owner == SlotOwner.Hotbar;
+        public bool IsChestSlot => owner == SlotOwner.Chest;
+        public bool IsHotBarSlot => owner == SlotOwner.Hotbar;
+        public bool IsMainInventorySlot => owner == SlotOwner.Inventory;
+        public bool IsPlayerSlot => IsMainInventorySlot || owner == SlotOwner.Hotbar;
+
+        // public object Progress { get; internal set; }
+        public PlayerProgress Progress => _progress;
+
 
         public void Setup(int slotIndex, InventoryUI ui)
         {
@@ -447,153 +452,44 @@ namespace Assets.Scripts.InventorySystem
 
         public void OnDrop(PointerEventData eventData)
         {
-            if (DragContext.draggedItem == null || DragContext.draggedCount <= 0)
-            {
-                CleanupDragContext();
-                RefreshAllUIs();
-                return;
-            }
-
-            // === ВРЕМЕННЫЙ ПЕРЕХВАТ КОРМЛЕНИЯ (до синхронизации инвентаря через NetworkList) ===
-            // Клиент тащит еду в слот нокаутнутого существа → RPC на сервер.
-            // Локально не кладём (инвентарь существа на клиенте не синхронизирован).
-            // TODO: заменить на NetworkList (синхронизация ChestInventory) — тогда
-            //       дроп будет работать локально, а сервер увидит через репликацию.
-            if (IsChestSlot && chestUI?.SourceInteractable is CreatureInteractable cInteractable)
-            {
-                var creature = cInteractable.Creature;
-                if (creature != null && creature.knockedOut && !creature.tamed)
-                {
-                    if (IsTamingFoodForCreature(creature, DragContext.draggedItem))
-                    {
-                        var netState = creature.NetState;
-                        if (netState != null)
-                        {
-                            netState.RequestFeedCreatureServerRpc(DragContext.draggedItem.Id, DragContext.draggedCount);
-                        }
-
-                        if (dragIcon != null)
-                        {
-                            Destroy(dragIcon);
-                            dragIcon = null;
-                        }
-
-                        CleanupDragContext();
-                        RefreshAllUIs();
-                        return;
-                    }
-                }
-            }
-
-            bool success = false;
-            var targetSlot = GetSlot();
-
-            if (targetSlot != null)
-            {
-                success = MoveItemToSlot(targetSlot, DragContext.draggedItem, DragContext.draggedCount);
-
-                if (success)
-                {
-                    Item item = DragContext.draggedItem;
-                    int moved = DragContext.draggedCount;
-
-                    // === ВАЖНО: помечаем ТОЛЬКО при дропе в хотбар ===
-                    if (IsHotBarSlot)
-                    {
-                        // Debug.Log($"[Hotbar] Item '{item.itemName}' marked for slot {index}");
-                        _progress.MarkItemAsHotbarPreferred(item, index);
-                    }
-
-                    if (DragContext.fromOwner == SlotOwner.Hotbar && !IsHotBarSlot)
-                    {
-                        // Мы утащили предмет с хотбара в инвентарь (или сундук)
-                        _progress.UnmarkItemAsHotbarPreferred(DragContext.draggedItem);
-                    }
-
-                    string action = null;
-                    if (IsChestSlot && !DragContext.isDragFromChest)
-                    {
-                        action = "Перемещено";
-                    }
-                    if (IsPlayerSlot && DragContext.isDragFromChest)
-                    {
-                        action = "Добавлено";
-                    }
-                    if (NotificationManager.Instance != null && action != null)
-                    {
-                        NotificationManager.Instance.Show(
-                            $"{action}: {item.itemName} x{moved}",
-                            item.icon
-                        );
-                    }
-
-                }
-            }
-
-            if (!success)
-            {
-                ReturnToOriginalSlot();
-                // ДОБАВЛЕНО: если originalSlot не найден (ChestUI закрылся) — принудительно вернуть в DragContext
-                if (GetOriginalSlot() == null && DragContext.draggedItem != null && DragContext.draggedCount > 0)
-                {
-                    // Не смогли вернуть — предмет потерян. Логируем и очищаем.
-                    Debug.LogError($"[InventorySlotUI] Не удалось вернуть {DragContext.draggedItem.itemName} x{DragContext.draggedCount} — оригинальный слот недоступен (источник закрыт?). Предмет потерян.");
-                }
-                // ДОБАВЛЕНО (фикс C): остаток, который не влез обратно в стак
-                else if (DragContext.draggedCount > 0)
-                {
-                    Debug.LogError($"[InventorySlotUI] Не удалось вернуть полностью: {DragContext.draggedItem?.itemName} x{DragContext.draggedCount} — в исходном слоте нет места.");
-                }
-            }
-
-            CleanupDragContext();
-            RefreshAllUIs();
-
-            // ПРАВКА (Пункт 9): на клиенте в мультиплеере не пишем на диск
-            if (!(SessionMode.IsMultiplayer && !SessionMode.IsServer))
-            {
-                var progress = _progress;
-                progress?.Save("InventorySlotUI.OnDrop"); // ДОБАВЛЕНО: ?. вместо безусловного вызова
-            }
-
+            InventoryDropHandler.HandleDrop(this);
         }
 
-        private bool MoveItemToSlot(InventorySlot targetSlot, Item item, int count)
+        public bool MoveItemToSlot(InventorySlot targetSlot, Item item, int count)
         {
             if (targetSlot == null) return false;
 
-            // ВАЖНО: Добавим параметр прочности в метод или берем из DragContext
-            float droppedDurability = DragContext.draggedDurability; // Нужно добавить в DragContext!
+            float droppedDurability = DragContext.draggedDurability;
+            bool result;
 
             if (targetSlot.IsEmpty)
             {
                 targetSlot.item = item;
                 targetSlot.count = count;
                 targetSlot.currentDurability = droppedDurability;
-                return true;
+                result = true;
             }
-            else if (targetSlot.item == item && targetSlot.item.maxStack > 1) // Стакаем
+            else if (targetSlot.item == item && targetSlot.item.maxStack > 1)
             {
                 int space = item.maxStack - targetSlot.count;
                 if (space >= count)
                 {
                     targetSlot.count += count;
-                    return true;
+                    result = true;
                 }
                 else
                 {
                     targetSlot.count += space;
                     DragContext.draggedCount = count - space;
-                    return false;
+                    result = false;
                 }
             }
             else
             {
-                // Swap
                 var originalSlot = GetOriginalSlot();
                 if (originalSlot == null)
                 {
-                    Debug.LogError("[MoveItemToSlot] Swap: originalSlot == null! Отмена, targetSlot не трогаем.");
+                    Debug.LogError("[MoveItemToSlot] Swap: originalSlot == null!");
                     return false;
                 }
 
@@ -609,7 +505,31 @@ namespace Assets.Scripts.InventorySystem
                 originalSlot.count = tempCount;
                 originalSlot.currentDurability = tempDurability;
 
-                return true;
+                result = true;
+            }
+
+            // === УВЕДОМИТЬ InventoryData ВЛАДЕЛЬЦЕВ ===
+            NotifyOwnerDataChanged(owner);
+            if (DragContext.fromOwner != owner)
+                NotifyOwnerDataChanged(DragContext.fromOwner);
+
+            return result;
+        }
+
+        /// <summary>Уведомить InventoryData, которому принадлежит слот.</summary>
+        private void NotifyOwnerDataChanged(SlotOwner slotOwner)
+        {
+            switch (slotOwner)
+            {
+                case SlotOwner.Chest:
+                    chestUI?.Data?.NotifyChanged();
+                    break;
+                case SlotOwner.Hotbar:
+                    _progress?.hotbarInventoryData?.NotifyChanged();
+                    break;
+                case SlotOwner.Inventory:
+                    _progress?.mainInventoryData?.NotifyChanged();
+                    break;
             }
         }
 
@@ -618,7 +538,7 @@ namespace Assets.Scripts.InventorySystem
         /// ПРАВКА (фикс A): для chest-дропа используется сохранённая ссылка на свой ChestUI,
         /// а не глобальный ChestUI.Instance.
         /// </summary>
-        private InventorySlot GetOriginalSlot()
+        public InventorySlot GetOriginalSlot()
         {
             try
             {
@@ -660,7 +580,7 @@ namespace Assets.Scripts.InventorySystem
         /// ПРАВКА (фикс C): возвращается и прочность; невозвращённый остаток
         /// остаётся в DragContext и логируется вызывающим, а не исчезает молча.
         /// </summary>
-        private void ReturnToOriginalSlot()
+        public void ReturnToOriginalSlot()
         {
             var originalSlot = GetOriginalSlot();
             if (originalSlot == null) return;
@@ -685,7 +605,7 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
-        private void CleanupDragContext()
+        public void CleanupDragContext()
         {
             DragContext.draggedItem = null;
             DragContext.draggedCount = 0;
@@ -700,20 +620,17 @@ namespace Assets.Scripts.InventorySystem
 
         // end region === DRAG & DROP ===
 
-        private void RefreshAllUIs()
+        public void RefreshAllUIs()
         {
             inventoryUI?.RefreshUI();
             hotbarUI?.RefreshUI();
             chestUI?.RefreshUI();
         }
 
-
         // === POINTER EVENTS ===
 
         public void OnPointerEnter(PointerEventData eventData)
         {
-
-
             if (_inventoryManager == null)
             {
                 Debug.Log("_inventoryManager is null!");
@@ -806,7 +723,6 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
-
         // === VISUAL STATES ===
 
         public void SetVisualState(bool isHovered, bool isSelected, bool flash = false)
@@ -841,7 +757,6 @@ namespace Assets.Scripts.InventorySystem
             yield return new WaitForSeconds(delay);
             if (obj != null) obj.SetActive(false);
         }
-
 
         /// <summary>Является ли предмет едой для приручения этого существа.</summary>
         private static bool IsTamingFoodForCreature(Creature creature, Item item)

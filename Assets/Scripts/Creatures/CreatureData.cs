@@ -47,7 +47,8 @@ namespace Assets.Scripts.Creatures
         SetWandering,       // Блуждание
         SetMating,          // Спаривание
         SetTamedBehavior,   // Отношение к врагу 
-        SetFollowDistance   // Дистанция следования
+        SetFollowDistance,  // Дистанция следования
+        Unclaim             // Снять клеймо
     }
 
     // // TODO: вынести все команды и действия в енумы сюда или отдельно в общие енумы   
@@ -146,6 +147,8 @@ namespace Assets.Scripts.Creatures
         public float torporRecoveryRate = 1f;
         public float foodDrainRateKnockedOut = 0.5f;
         public float foodDrainRateTamed = 0.1f;
+        public float foodDrainRateDamaged = 1.0f;
+
         [Range(0f, 1f)] public float foodEatThresholdPercent = 0.5f;
         public float starvationDamagePerSecond = 1f;
 

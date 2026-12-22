@@ -330,6 +330,7 @@ namespace Assets.Scripts.UI
 
         public void OpenRadialMenu(GameObject targetGO)
         {
+
             if (_isRadialMenuOpened) return;
 
             if (targetGO == null)
@@ -366,7 +367,6 @@ namespace Assets.Scripts.UI
 
             _isRadialMenuOpened = true;
             PanelMode(true);
-
         }
 
         public void CloseRadialMenu()

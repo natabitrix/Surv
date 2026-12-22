@@ -10,6 +10,8 @@ using System.Collections;
 using Assets.Scripts.Items;
 using Unity.Netcode;
 using Assets.Scripts.Structures;
+using Assets.Scripts.Player.Profile;
+using Assets.Scripts.InventorySystem;
 
 namespace Assets.Scripts.Core
 {
@@ -44,6 +46,7 @@ namespace Assets.Scripts.Core
         private bool _canSave;
         private bool _isInitialized;
         private bool _isLoading;
+        private string _saveDirectory;
 
         /// <summary>True после Initialize() — менеджер готов принимать регистрации.</summary>
         public bool IsInitialized => _isInitialized;
@@ -78,6 +81,11 @@ namespace Assets.Scripts.Core
 
             _isInitialized = true;
             _lastSaveTime = Time.time;
+
+            _saveDirectory = Path.Combine(LocalProfile.SaveDirectory, "World");
+
+            if (!Directory.Exists(_saveDirectory))
+                Directory.CreateDirectory(_saveDirectory);
         }
 
         private void OnDestroy()
@@ -211,7 +219,7 @@ namespace Assets.Scripts.Core
             // Debug.Log($"[WorldManager] Чанк {chunkKey} помечен для сохранения");
         }
 
-        // ===== ЗАГРУЗКА МИРА =====
+        // ===== ЗАГРУЗКА МИРА (СТРУКТУР) =====
         public IEnumerator LoadWorldAsync(Vector3 playerPosition)
         {
             _isLoading = true;
@@ -290,8 +298,26 @@ namespace Assets.Scripts.Core
                     var identity = instance.AddComponent<StructureIdentity>();
                     identity.instanceId = data.instanceId;
 
+                    var chestInv = instance.GetComponent<ChestInventory>();
+                    if (chestInv != null)
+                        chestInv.saveKey = data.instanceId;   // <-- уникальный ключ из сейва
+
                     // Регистрируем в мапе
                     _instanceMap[data.instanceId] = instance;
+
+                    // === СЕТЕВОЙ СПАВН ===
+                    if (NetRole.IsMultiplayer && NetRole.IsServer)
+                    {
+                        var netObj = instance.GetComponent<NetworkObject>();
+                        if (netObj != null)
+                        {
+                            netObj.Spawn();   // <-- запускает OnNetworkSpawn на сервере и реплику на клиентах
+                        }
+                        else
+                        {
+                            Debug.LogWarning($"[WorldManager] На префабе '{item.Id}' нет NetworkObject — сундук не будет реплицироваться.");
+                        }
+                    }
                 }
             }
 
@@ -346,7 +372,7 @@ namespace Assets.Scripts.Core
             }
             return best;
         }
-        
+
         // ===== СОХРАНЕНИЕ =====
         private void SaveDirtyChunks()
         {
@@ -449,7 +475,7 @@ namespace Assets.Scripts.Core
         {
             string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
             return Path.Combine(
-                Application.persistentDataPath,
+                _saveDirectory,
                 $"World_{sceneName}_Chunk_{key.x}_{key.y}.save"
             );
         }

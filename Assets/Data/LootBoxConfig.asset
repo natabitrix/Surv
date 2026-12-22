@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 934889ccc0cdf8b4eb58a2cf315edd61, type: 3}
+  m_Name: LootBoxConfig
+  m_EditorClassIdentifier: Assembly-CSharp::Assets.Scripts.InventorySystem.LootBoxConfig
+  slots:
+  - item: {fileID: 11400000, guid: 711784597c887ec488d4c7417899ae02, type: 2}
+    count: 1000
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 2b2505f351f6d3549a420e6267103a5e, type: 2}
+    count: 1000
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: d0928dd4dbf983940a49f62daefab75f, type: 2}
+    count: 1000
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 1ad4a3a8b65eb0d41bd64511934ea685, type: 2}
+    count: 1000
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: d074beec7ca2de648b8d9355bad2d8cd, type: 2}
+    count: 1000
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 5b2aeb1461a89434dab6751adb6301c6, type: 2}
+    count: 1000
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 7572a88102426e7488ae3f506ea445e0, type: 2}
+    count: 1000
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 0bcb0453a194c7f4685e25e56c667d4c, type: 2}
+    count: 1000
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 5f39d66c0f7a9cc4ba138465438b25a2, type: 2}
+    count: 1
+    durabilityOverride: 100
+  - item: {fileID: 11400000, guid: b19d2f4c7ba131048a2401153ffd9244, type: 2}
+    count: 100
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: ee911a65798ba914c95fa8ca8968d17f, type: 2}
+    count: 10
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 7fba259edd806e145b7fda6019d0ad58, type: 2}
+    count: 10
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 696cc80a6b1d02449b35d6b933c2a758, type: 2}
+    count: 10
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 95e330233909cbe40911d1f72559a7ac, type: 2}
+    count: 10
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 8ab54a15b63aba94c8e4fb196e37544b, type: 2}
+    count: 10
+    durabilityOverride: 0
+  - item: {fileID: 11400000, guid: 97b53f75ae2582642b9830fef9f03977, type: 2}
+    count: 10
+    durabilityOverride: 0
+  inventorySize: 20
+  resetOnOpen: 0

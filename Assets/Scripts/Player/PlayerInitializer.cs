@@ -40,6 +40,7 @@ namespace Assets.Scripts.Player
         private PlayerInputHandler _inputHandler;
         private PlayerAimingSystem _aimingSystem;
         private PlayerRidingController _ridingController;
+        private PlayerInventoryNetworkState _inventoryNetState;
         private CharacterController _characterController;
 
         private bool _initialized;
@@ -72,7 +73,9 @@ namespace Assets.Scripts.Player
             _inputHandler = GetComponent<PlayerInputHandler>();
             _aimingSystem = GetComponent<PlayerAimingSystem>();
             _ridingController = GetComponent<PlayerRidingController>();
+            _inventoryNetState = GetComponent<PlayerInventoryNetworkState>();
             _characterController = GetComponent<CharacterController>();
+
 
             // Страховка: до Activation игрок не читает ввод и не двигается.
             _controller.EnableInput(false);
@@ -170,7 +173,14 @@ namespace Assets.Scripts.Player
             if (_inputHandler != null) _inputHandler.Bind(_controller, _survival);
             if (_aimingSystem != null) _aimingSystem.Bind(_inputHandler, _equipment, _camera);
             if (_ridingController != null) _ridingController.Bind(_controller);
-
+            // === Сетевой инвентарь: bind после InventoryManager.Bind ===
+            if (_inventoryNetState != null && NetworkManager.Singleton != null)
+            {
+                // PlayerInventoryNetworkState не требует явного Bind — 
+                // он сам берёт PlayerProgress в OnNetworkSpawn.
+                // Но для синглплеера компонент может быть на объекте без NetworkObject,
+                // поэтому ничего дополнительного здесь не нужно.
+            }
 
             // --- ШАГ 4: Visuals & Stats (позиция, экипировка, survival.Configure + MarkReady) ---
             _progress.ApplyVisualsAndStats();
@@ -191,6 +201,10 @@ namespace Assets.Scripts.Player
             if (_inputHandler != null) _inputHandler.Activate();
             if (_aimingSystem != null) _aimingSystem.Activate();
             if (_ridingController != null) _ridingController.Activate();
+            // Сетевой инвентарь болванчика: компонент остаётся, но без NetworkObject
+            // OnNetworkSpawn не вызывается → подписки не оформляются → безопасен.
+            // Ничего делать не нужно — guard'ы внутри компонента защитят.
+
 
             // Отложенный первый сейв нового персонажа — только теперь, когда всё применено.
             _progress.FlushFirstSave();

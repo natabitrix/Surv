@@ -63,7 +63,7 @@ namespace Assets.Scripts.InventorySystem
                 Debug.LogError("[ChestUIManager] Не удалось получить PlayerProgress!");
                 return null;
             }
-            
+
             // var inventoryManager = localPlayer.GetComponent<InventoryManager>();
             var inventoryManager = progress.inventoryManager;
             if (inventoryManager == null)
@@ -81,6 +81,8 @@ namespace Assets.Scripts.InventorySystem
         /// </summary>
         public void Open(IInventorySource source)
         {
+            Debug.Log($"[ChestUIManager.Open] source={source}, hasInv={(source as IInventorySource)?.HasInventory()}, chestUI={GetChestUI() != null}");
+
             if (!CanLocalPlayerOperate()) return;
 
             if (!IsSourceAlive(source) || !source.HasInventory())

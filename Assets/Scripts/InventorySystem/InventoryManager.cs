@@ -9,6 +9,7 @@ using Assets.Scripts.Items;
 using Assets.Scripts.Loot;
 using Assets.Scripts.Player;
 using Assets.Scripts.UI.Notifications;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace Assets.Scripts.InventorySystem
@@ -380,6 +381,52 @@ namespace Assets.Scripts.InventorySystem
             float durabilityToDrop = slot.currentDurability;
             ItemType itemType = itemToDrop.itemType;
 
+            // === СЕТЕВОЙ ПУТЬ: выброс через RPC ===
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            {
+                var invNetState = Progress.GetComponent<PlayerInventoryNetworkState>();
+                if (invNetState != null && invNetState.IsSpawned)
+                {
+                    // Оптимистично: удаляем локально
+                    sourceData.RemoveItemFromSlot(localSlotIndex);
+                    sourceData.NotifyChanged();
+
+                    // Шлём RPC
+                    invNetState.RequestRemoveItemServerRpc(owner, localSlotIndex, countToDrop);
+                    // === СОХРАНЯЕМ ЛОКАЛЬНО ===
+                    Progress.Save("InventoryManager.DropItemFromSlot.Network");
+
+                    // Создаём сумку локально (визуал)
+                    var itemsToDropNet = new List<(Item item, int count, float durability)>
+                {
+                    (itemToDrop, countToDrop, durabilityToDrop)
+                };
+                    Vector3 dropPosNet = Vector3.zero;
+                    var pcNet = Progress.playerController;
+                    if (pcNet != null)
+                    {
+                        dropPosNet = pcNet.transform.position + pcNet.transform.forward * 2f + pcNet.transform.up * 0.5f;
+                        if (Physics.Raycast(dropPosNet + Vector3.up * 5f, Vector3.down, out RaycastHit hitNet, 10f))
+                            dropPosNet = hitNet.point + Vector3.up * 0.1f;
+                    }
+                    LootBagManager.Instance?.CreateLootBagFromItems(itemsToDropNet, dropPosNet, Progress.PlayerId);
+
+                    // Снимаем экипировку
+                    if ((itemType == ItemType.Tool || itemType == ItemType.Weapon) &&
+                        Equipment != null && Equipment.IsEquipped && Equipment.GetCurrentItem() == itemToDrop)
+                    {
+                        Equipment.Unequip();
+                    }
+
+                    if (fromHotbar) InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
+                    else InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
+
+                    NotificationManager.Instance?.Show($"Выброшено: {itemToDrop.itemName} x{countToDrop} в сумку", itemToDrop.icon);
+                    return;
+                }
+            }
+
+
             // === Создаём список для LootBagManager ===
             var itemsToDrop = new List<(Item item, int count, float durability)>
             {
@@ -619,14 +666,12 @@ namespace Assets.Scripts.InventorySystem
             }
             var progress = Progress;
             if (progress == null) return;
-
             var playerData = progress.mainInventoryData;
             if (playerData == null)
             {
                 Debug.LogError("Инвентарь игрока недоступен!");
                 return;
             }
-
             var chestData = chestUI.Data;
             if (chestData == null)
             {
@@ -634,8 +679,46 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
 
-            var movedItems = playerData.TransferAllTo(chestData);
+            // === СЕТЕВОЙ ПУТЬ ===
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            {
+                var invNetState = progress.GetComponent<PlayerInventoryNetworkState>();
+                var otherInvNetState = chestUI.CurrentChest?.GetComponent<InventoryNetworkState>();
+                if (invNetState != null && invNetState.IsSpawned && otherInvNetState != null)
+                {
+                    bool anyMoved = false;
+                    for (int i = playerData.slots.Count - 1; i >= 0; i--)
+                    {
+                        var slot = playerData.slots[i];
+                        if (slot.IsEmpty || slot.item == null || slot.count <= 0) continue;
 
+                        // Оптимистично: удаляем из своего инвентаря
+                        playerData.RemoveItemFromSlot(i);
+                        playerData.NotifyChanged();
+
+                        // RPC: удалить из своего
+                        invNetState.RequestRemoveItemServerRpc(SlotOwner.Inventory, i, slot.count);
+
+                        // RPC: добавить в чужой
+                        otherInvNetState.RequestInventoryActionServerRpc(
+                            (int)InventoryAction.AddItem, -1, -1,
+                            slot.item.Id, slot.count);
+
+                        NotificationManager.Instance?.Show(
+                            $"Перемещено: {slot.item.itemName} x{slot.count}", slot.item.icon);
+                        anyMoved = true;
+                    }
+
+                    if (anyMoved)
+                    {
+                        progress.Save("InventoryManager.MoveAllToChest.Network");
+                    }
+                    return;
+                }
+            }
+
+            // === СИНГЛПЛЕЕР / ХОСТ ===
+            var movedItems = playerData.TransferAllTo(chestData);
             foreach (var kvp in movedItems)
             {
                 NotificationManager.Instance?.Show(
@@ -645,7 +728,7 @@ namespace Assets.Scripts.InventorySystem
             }
         }
 
-        public void MoveAllToPlayer()
+        public void MoveAllToPlayer_OLD()
         {
             var chestUI = ChestUI.Instance;
             if (chestUI == null || !ChestUIManager.Instance.IsOpened)
@@ -663,6 +746,61 @@ namespace Assets.Scripts.InventorySystem
                 );
             }
         }
+
+        public void MoveAllToPlayer()
+        {
+            if (!_isActive) return;
+
+            var chestUI = ChestUI.Instance;
+            if (chestUI == null || ChestUIManager.Instance == null || !ChestUIManager.Instance.IsOpened)
+            {
+                Debug.LogError("[InventoryManager] Нет открытого сундука!");
+                return;
+            }
+
+            var progress = Progress;
+            if (progress == null) return;
+
+            var chestData = chestUI.Data;
+            if (chestData == null)
+            {
+                Debug.LogError("[InventoryManager] Данные сундука недоступны!");
+                return;
+            }
+
+            // === СЕТЕВОЙ ПУТЬ (клиент) ===
+            // На клиенте нельзя менять контейнер и инвентарь локально — сервер источник истины.
+            // Используем готовый атомарный RPC RequestMoveAllFromContainerServerRpc.
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            {
+                var invNetState = progress.GetComponent<PlayerInventoryNetworkState>();
+                var containerNetObj = chestUI.CurrentChest != null
+                    ? chestUI.CurrentChest.GetComponent<NetworkObject>()
+                    : null;
+
+                Debug.Log($"[MoveAll][Client] invNetState={(invNetState != null)}, spawned={invNetState?.IsSpawned}, " +
+                          $"CurrentChest={(chestUI.CurrentChest != null)}, containerNetObj={(containerNetObj != null)}, " +
+                          $"chestDataSlots={chestData.slots.Count}");
+
+                if (invNetState != null && invNetState.IsSpawned && containerNetObj != null)
+                {
+                    invNetState.RequestMoveAllFromContainerServerRpc(new NetworkObjectReference(containerNetObj));
+                    NotificationManager.Instance?.Show("Забираю всё из контейнера...", null);
+                    return;
+                }
+            }
+
+            // === СИНГЛПЛЕЕР / ХОСТ ===
+            var movedItems = chestUI.MoveAllToPlayer();
+            foreach (var kvp in movedItems)
+            {
+                NotificationManager.Instance?.Show(
+                    $"Добавлено: {kvp.Key.itemName} x{kvp.Value}",
+                    kvp.Key.icon
+                );
+            }
+        }
+
 
         // === Экипирует сохраненный инструмент при загрузке ===
         public void EquipSavedEquippedItem(PlayerSaveData saveData)

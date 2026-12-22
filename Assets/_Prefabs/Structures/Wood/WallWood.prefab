@@ -404,6 +404,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 2031fe2e047328f40aacc4d2a2b92950, type: 3}
       insertIndex: -1
       addedObject: {fileID: 3082093733882471011}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 2031fe2e047328f40aacc4d2a2b92950, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6010796399405908068}
   m_SourcePrefab: {fileID: 100100000, guid: 2031fe2e047328f40aacc4d2a2b92950, type: 3}
 --- !u!1 &1246035787300493659 stripped
 GameObject:
@@ -470,6 +473,33 @@ MonoBehaviour:
   hitDecaler: {fileID: 0}
   animator: {fileID: 0}
   _impactType: 3
+--- !u!114 &6010796399405908068
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1246035787300493659}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 4207242170
+  InScenePlacedSourceGlobalObjectIdHash: 2773563517
+  m_InScenePlacedDisabledByDefault: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  m_InScenePlaced: 0
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
 --- !u!4 &1873812312356815841 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 2031fe2e047328f40aacc4d2a2b92950, type: 3}

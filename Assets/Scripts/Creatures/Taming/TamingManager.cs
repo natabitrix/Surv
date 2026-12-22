@@ -9,6 +9,7 @@ using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
 using Unity.Netcode;
 using Assets.Scripts.Creatures.Components;
+using Assets.Scripts.Player.Profile;
 
 namespace Assets.Scripts.Creatures.Taming
 {
@@ -45,7 +46,8 @@ namespace Assets.Scripts.Creatures.Taming
                 Debug.LogError("[TamingManager] GameAssets.Instance == null!");
             }
 
-            _saveDirectory = Path.Combine(Application.persistentDataPath, "Taming");
+            _saveDirectory = Path.Combine(LocalProfile.SaveDirectory, "Taming");
+
             if (!Directory.Exists(_saveDirectory))
                 Directory.CreateDirectory(_saveDirectory);
 
@@ -295,7 +297,7 @@ namespace Assets.Scripts.Creatures.Taming
                     creature = creature,
                     actingPlayerId = () =>
                     {
-                        var lp = Assets.Scripts.Player.PlayerController.LocalPlayer;
+                        var lp = Player.PlayerController.LocalPlayer;
                         return lp != null ? lp.PlayerId : null;
                     }
                 };
@@ -388,6 +390,7 @@ namespace Assets.Scripts.Creatures.Taming
                 string path = GetSavePath(data.instanceId);
                 string json = JsonConvert.SerializeObject(data, Formatting.Indented);
                 File.WriteAllText(path, json);
+                Debug.Log($"[TamingManager.SaveToDisk] сохранено в {path}");
             }
             catch (Exception e)
             {

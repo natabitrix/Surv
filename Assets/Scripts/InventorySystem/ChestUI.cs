@@ -137,6 +137,7 @@ namespace Assets.Scripts.InventorySystem
             return summary;
         }
 
+
         public void RemoveItemFromSlot(int slotIndex)
         {
             if (_currentChest?.Data == null || slotIndex < 0 || slotIndex >= _currentChest.Data.slots.Count)
@@ -259,7 +260,7 @@ namespace Assets.Scripts.InventorySystem
                 slotUIs[i].SetSlot(slots[i]);
             }
 
-            //удалить: _currentChest.Save("ChestUI.RefreshUI");
+            // удалить: _currentChest.Save("ChestUI.RefreshUI");
             // Save убран: вызывается посреди drag&drop и пишет на диск "дырявое" состояние.
         }
 

@@ -20,7 +20,7 @@ MonoBehaviour:
   experienceOnPickup: 0
   foodRecoveryAmount: 0
   healthRecoveryAmount: 0
-  damage: 10
+  damage: 5
   torporDamage: 100
   hasDurability: 0
   maxDurability: 0

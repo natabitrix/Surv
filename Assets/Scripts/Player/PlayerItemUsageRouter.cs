@@ -7,6 +7,7 @@ using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
 using Assets.Scripts.UI;
 using Assets.Scripts.UI.Notifications;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace Assets.Scripts.Player
@@ -181,10 +182,28 @@ namespace Assets.Scripts.Player
                     break;
 
                 case ItemType.Food:
+                    // Эффект применяем локально (оптимистично)
                     _itemUsage?.UseItem(item, 1);
-                    RemoveOneFromPlayerSlot(owner, localIndex);
-                    ui?.SetVisualState(true, false, true);
 
+                    // Списание предмета: сеть → RPC, сингл → локально
+                    if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+                    {
+                        var invNetState = _progress?.GetComponent<PlayerInventoryNetworkState>();
+                        if (invNetState != null && invNetState.IsSpawned)
+                        {
+                            invNetState.RequestRemoveItemServerRpc(owner, localIndex, 1);
+                        }
+                        else
+                        {
+                            RemoveOneFromPlayerSlot(owner, localIndex);
+                        }
+                    }
+                    else
+                    {
+                        RemoveOneFromPlayerSlot(owner, localIndex);
+                    }
+
+                    ui?.SetVisualState(true, false, true);
                     // Накопление для уведомления
                     if (_currentFoodItem == null) _currentFoodItem = item;
                     else if (_currentFoodItem != item) { _accumulatedFoodCount = 0; _currentFoodItem = item; }
@@ -199,7 +218,6 @@ namespace Assets.Scripts.Player
                     break;
             }
 
-            _progress.Save("PlayerItemUsageRouter.UseFromPlayerInventory");
         }
 
         // === Чужой инвентарь: пока только существа ===
@@ -217,12 +235,14 @@ namespace Assets.Scripts.Player
             var usedIcon = slot.item.icon;
             var config = creature.Config;
 
+            var invNetState = creature.GetComponent<InventoryNetworkState>();
+
             // Наркотик → torpor
             if (config != null && config.narcoticItem != null && slot.item == config.narcoticItem)
             {
-                // ВРЕМЕННЫЙ ТРАНСПОРТ (до NetworkList): RPC на сервер, локально не удаляем.
-                // TODO: заменить на NetworkList (синхронизация инвентаря существа).
-                creature.NetState?.RequestUseNarcoticServerRpc(slot.item.Id);
+                invNetState?.RequestInventoryActionServerRpc(
+                    (int)InventoryAction.UseNarcotic,
+                    localIndex, -1, slot.item.Id, 1);
 
                 NotificationManager.Instance?.Show(
                     $"Наркотик: {usedItem.itemName}. Torpor: {creature.torpor:F0}/{creature.maxTorpor:F0}",
@@ -235,8 +255,11 @@ namespace Assets.Scripts.Player
             {
                 if (pref.food == slot.item)
                 {
-                    chestUI.Data.RemoveItemFromSlot(localIndex, 1);
-                    creature.AddFood(1);
+                    // chestUI.Data.RemoveItemFromSlot(localIndex, 1);
+                    // creature.AddFood(1);
+                    invNetState?.RequestInventoryActionServerRpc(
+                        (int)InventoryAction.UseFood, localIndex, -1, "", 0);
+                    return;
                 }
             }
         }

@@ -63,7 +63,7 @@ namespace Assets.Scripts.Creatures.Components
             }
         }
 
-        public void SoundOnAttack(AnimationEvent animationEvent)
+        public void AudioOnAttack(AnimationEvent animationEvent)
         {
             if (animationEvent.animatorClipInfo.weight > 0.5f)
             {
@@ -71,7 +71,7 @@ namespace Assets.Scripts.Creatures.Components
             }
         }
 
-        public void SoundOnTakeDamage(AnimationEvent animationEvent)
+        public void AudoOnTakeDamage(AnimationEvent animationEvent)
         {
             if (animationEvent.animatorClipInfo.weight > 0.2f)
             {
@@ -79,7 +79,7 @@ namespace Assets.Scripts.Creatures.Components
             }
         }
 
-        public void SoundOnDeath(AnimationEvent animationEvent)
+        public void AudioOnDeath(AnimationEvent animationEvent)
         {
             if (animationEvent.animatorClipInfo.weight > 0.2f)
             {

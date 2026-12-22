@@ -7,6 +7,8 @@ using Assets.Scripts.UI;
 using Assets.Scripts.Core;
 using Assets.Scripts.Player;
 using Unity.Netcode;
+using Assets.Scripts.Interactables;
+using UnityEngine.AI;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -19,6 +21,11 @@ namespace Assets.Scripts.Creatures.Components
 
         private float _tamingSaveTimer = 0f;
         private const float TamingSaveInterval = 10f;
+
+        // Тик еды — раз в TICK_INTERVAL (сек). Не каждый кадр (меньше нагрузки,
+        // меньше трафика NetworkVariable, кулдаун еды — не нужен).
+        private float _nextTickTime = 0f;
+        private const float TICK_INTERVAL = 1f;
 
         private void Awake() => Initialize(GetComponent<Creature>());
 
@@ -42,6 +49,10 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature.Data == null) return;
             if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer) return;
 
+            // Тик — раз в TICK_INTERVAL (не каждый кадр).
+            if (Time.time < _nextTickTime) return;
+            _nextTickTime = Time.time + TICK_INTERVAL;
+
             // === Гейт загрузочного экрана ===
             // Работает ТОЛЬКО там, где есть локальный игрок с UI (сингл / хост).
             // На выделенном сервере LocalPlayer == null → мир симулируется всегда,
@@ -60,15 +71,16 @@ namespace Assets.Scripts.Creatures.Components
 
                 if (_creature.tamed)
                 {
-                    float damaged = _creature.GetMaxHealth() - _creature.Health;
-                    if (damaged > 0 && _creature.GetMaxHealth() > 0)
+                    float maxHp = _creature.GetMaxHealth();
+                    if (maxHp > 0f && _creature.Health < maxHp)
                     {
-                        float d = _creature.Health / _creature.GetMaxHealth();
-                        drain += d;
+                        drain = _creature.Data.foodDrainRateDamaged;
                     }
 
                 }
-                TickFood(drain);
+
+                // За один тик — drain × TICK_INTERVAL (5 с).
+                TickFood(drain * TICK_INTERVAL);
 
                 if (ShouldEat()) TryEatFood();
             }
@@ -164,6 +176,10 @@ namespace Assets.Scripts.Creatures.Components
         {
             if (!_creature.tamed) return;
 
+            // Только сервер (или синглплеер) — иначе локальные изменения не реплицируются.
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+                return;
+
             var config = _creature.Config;
 
             _creature.tamed = false;
@@ -171,9 +187,9 @@ namespace Assets.Scripts.Creatures.Components
             _creature.ownerTribeId = "";
             _creature.tamingProgress = 0f;
 
-            _creature.SetFollowing(config.defaultFollowing);
-            _creature.SetWandering(config.defaultWandering);
-            _creature.SetMating(config.defaultMating);
+            _creature.SetFollowing(false);
+            _creature.SetWandering(false);
+            _creature.SetMating(false);
             _creature.SetTamedBehavior(config.defaultTamedBehavior);
             _creature.SetFollowDistance(config.defaultTamedFollowDistance);
 
@@ -182,9 +198,9 @@ namespace Assets.Scripts.Creatures.Components
                 var netState = _creature.NetState;
                 netState.SetTamed(false);
                 netState.SetTamingProgress(0f);
-                netState.SetFollowing(config.defaultFollowing);
-                netState.SetWandering(config.defaultWandering);
-                netState.SetMating(config.defaultMating);
+                netState.SetFollowing(false);
+                netState.SetWandering(false);
+                netState.SetMating(false);
                 netState.SetTamedBehavior(config.defaultTamedBehavior);
                 netState.SetFollowDistance(config.defaultTamedFollowDistance);
             }
@@ -199,6 +215,37 @@ namespace Assets.Scripts.Creatures.Components
             // доступ к инвентарю потерян. CloseForDestroyedSource работает без LocalPlayer.
             ChestUIManager.Instance?.CloseForDestroyedSource(_creature.Interactable);
 
+            // После Unclaim существо снова дикое. Агент мог «залипнуть»:
+            // isStopped, isOnNavMesh=false, enabled=false, пустой путь.
+            // Принудительный сброс — как ручное переключение NavMeshAgent в инспекторе.
+            if (_creature.Agent != null)
+            {
+                var agent = _creature.Agent;
+
+                bool wasEnabled = agent.enabled;
+                agent.enabled = false;
+
+                // Вернуть на NavMesh, если сошёл (ragdoll / нокаут / приручение).
+                if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                    agent.Warp(hit.position);
+
+                agent.enabled = wasEnabled || true;   // включаем
+
+                if (agent.isOnNavMesh)
+                {
+                    agent.isStopped = false;
+                    agent.autoRepath = true;
+                    agent.updateRotation = true;
+                    agent.ResetPath();
+                }
+            }
+
+            if (_creature.WildAI != null)
+            {
+                _creature.WildAI.SetState(CreatureWildAI.State.Wander);
+                _creature.WildAI.ResetWanderState();
+            }
+
             // Стал диким — инвентарь удаляется ВМЕСТЕ с содержимым.
             // Сумка не создаётся, вещи не выпадают (решение по 11b-4).
             var inv = _creature.Interactable.GetInventory();
@@ -208,9 +255,13 @@ namespace Assets.Scripts.Creatures.Components
                 _creature.Interactable.SetInventory(null);
             }
 
+            if (_creature.TryGetComponent<RadialMenu>(out var menu))
+            {
+                menu.enabled = false;
+            }
             _creature.SetCreatureLayer();
 
-            Debug.Log($"[{_creature.gameObject.name}] Unclaimed — стал диким.");
+            Debug.Log($"[CreatureTaming.Unclaim] [{_creature.gameObject.name}] Unclaimed — стал диким.");
         }
 
         // ==========================================
@@ -238,28 +289,20 @@ namespace Assets.Scripts.Creatures.Components
         // === FOOD ===
         // ==========================================
 
-        public void AddFood(float amount)
-        {
-            _creature.food = Mathf.Min(_creature.maxFood, _creature.food + amount);
-            _creature.NetState?.SetFood(_creature.food);
-            _creature.Heal(amount);
-        }
-
-        public bool ConsumeFood(float amount)
-        {
-            _creature.food = Mathf.Max(0f, _creature.food - amount);
-            return _creature.food <= 0f;
-        }
-
         private void TickFood(float drainRate)
         {
-            _creature.food = Mathf.Max(0f, _creature.food - drainRate * Time.deltaTime);
+
+            // _creature.food = Mathf.Max(0f, _creature.food - drainRate * Time.deltaTime);
+            _creature.food = Mathf.Max(0f, _creature.food - drainRate);
             _creature.NetState?.SetFood(_creature.food);
+
+            // Debug.Log($"[TickFood] food: {_creature.food}; drainRate: {drainRate};");
 
             if (_creature.food <= 0f && _creature.Data.starvationDamagePerSecond > 0f)
             {
                 _creature.Health = Mathf.Max(0f,
-                    _creature.Health - _creature.Data.starvationDamagePerSecond * Time.deltaTime);
+                    // _creature.Health - _creature.Data.starvationDamagePerSecond * Time.deltaTime);
+                    _creature.Health - _creature.Data.starvationDamagePerSecond * TICK_INTERVAL);
 
                 if (_creature.Health <= 0f) _creature.Die();
             }
@@ -268,6 +311,10 @@ namespace Assets.Scripts.Creatures.Components
         private bool ShouldEat()
         {
             if (_creature.Data.baseStats.maxFood <= 0f) return false;
+            // Кулдаун между порциями: после еды ждём EAT_COOLDOWN,
+            // прежде чем есть снова (даже если food всё ещё ниже порога).
+            // if (Time.time < _nextEatTime) return false;
+
             return _creature.food <= _creature.Data.baseStats.maxFood * _creature.Data.foodEatThresholdPercent;
         }
 
@@ -303,14 +350,20 @@ namespace Assets.Scripts.Creatures.Components
                         if (finished)
                             Debug.Log($"[CreatureTaming.TryEatFood]: {_creature.gameObject.name} cъел {eaten.itemName}, food: {_creature.food:F1}, progress: 100% (ПРИРУЧЕН)");
                         else
-                            Debug.Log($"[CreatureTaming.TryEatFood]: {_creature.gameObject.name}cъел {eaten.itemName}, food: {_creature.food:F1}, progress: {_creature.tamingProgress:F1}%");
+                            Debug.Log($"[CreatureTaming.TryEatFood]: {_creature.gameObject.name} cъел {eaten.itemName}, food: {_creature.food:F1}, progress: {_creature.tamingProgress:F1}%");
                     }
+                    // else
+                    // {
+                    //     Debug.Log($"[CreatureTaming.TryEatFood]: {_creature.name} cъел {eaten.itemName}, food: {_creature.food:F1}%");
+                    // }
 
                     SaveState();
 
+                    // _nextEatTime = Time.time + EAT_COOLDOWN;   // кулдаун между порциями
                     return true;
                 }
             }
+            // Debug.Log($"[TryEatFood]: {_creature.food}");
 
             // Синхронизация на клиентов
             _creature.NetState?.SetTamingProgress(_creature.tamingProgress);
@@ -318,6 +371,22 @@ namespace Assets.Scripts.Creatures.Components
 
             return false;
         }
+
+
+        public void AddFood(float amount)
+        {
+            _creature.food = Mathf.Min(_creature.maxFood, _creature.food + amount);
+            _creature.NetState?.SetFood(_creature.food);
+            _creature.Heal(amount);
+        }
+
+        public bool ConsumeFood(float amount)
+        {
+            _creature.food = Mathf.Max(0f, _creature.food - amount);
+            return _creature.food <= 0f;
+        }
+
+
 
         /// <summary>
         /// Вызывается, когда игрок КЛАДЁТ подходящую еду в инвентарь нокаутнутого существа.

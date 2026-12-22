@@ -4,8 +4,8 @@ using UnityEngine;
 using Unity.Collections;
 using Assets.Scripts.Player;
 using Assets.Scripts.Core;
-using Assets.Scripts.UI.Notifications;
-using Assets.Scripts.Creatures.Taming;
+using Assets.Scripts.InventorySystem;
+using Assets.Scripts.Interactables;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -365,6 +365,20 @@ namespace Assets.Scripts.Creatures.Components
             _creature.SetMating(IsMating.Value);
             _creature.SetTamedBehavior((TamedBehavior)TamedBehaviorValue.Value);
             _creature.SetFollowDistance((FollowDistance)FollowDistanceValue.Value);
+
+            // Клиент: если существо приручено или в нокауте — создаём локальный
+            // ChestInventory (компонент). Данные придут через InventoryNetworkState
+            // (NetworkList). Нужно, чтобы HasInventory() == true → ChestUIManager.Open
+            // не отказывал, и ChestUI мог привязаться к Data.
+            if ((_creature.tamed || _creature.knockedOut) && !IsServer)
+            {
+                EnsureClientInventory();
+
+                // Клиент: включить RadialMenu (сервер включает в TamedFromLoad / KnockOutFromLoad,
+                // но это не реплицируется — MonoBehaviour.enabled не синхронизируется).
+                if (_creature.TryGetComponent<RadialMenu>(out var menu))
+                    menu.enabled = true;
+            }
         }
 
         /// <summary>
@@ -393,6 +407,22 @@ namespace Assets.Scripts.Creatures.Components
             IsMating.Value = _creature.GetIsMating();
             TamedBehaviorValue.Value = (int)_creature.GetTamedBehavior();
             FollowDistanceValue.Value = (int)_creature.GetFollowDistance();
+        }
+
+        /// <summary>
+        /// Клиент: гарантирует наличие ChestInventory на существе (компонент).
+        /// Данные (содержимое) реплицируются через InventoryNetworkState.NetworkList.
+        /// Если ChestInventory уже создан (например, ApplyKnockoutVisuals) — no-op.
+        /// </summary>
+        private void EnsureClientInventory()
+        {
+            if (_creature == null || _creature.Interactable == null) return;
+            if (_creature.Interactable.GetInventory() != null) return;
+
+            var chestInv = _creature.gameObject.AddComponent<ChestInventory>();
+            string key = $"TamingCorpse_{System.Guid.NewGuid().ToString().Substring(0, 8)}";
+            chestInv.Initialize(SessionMode.CreatureInventorySize, key);
+            _creature.Interactable.SetInventory(chestInv);
         }
 
         /// <summary>
@@ -432,93 +462,11 @@ namespace Assets.Scripts.Creatures.Components
             {
                 if (p == null) continue;
                 var netObj = p.GetComponent<NetworkObject>();
-                Debug.Log($"[FindPlayer] p={p.name}, OwnerClientId={netObj.OwnerClientId}, PlayerId={p.PlayerId}, targetClientId={clientId}");
+                // Debug.Log($"[FindPlayer] p={p.name}, OwnerClientId={netObj.OwnerClientId}, PlayerId={p.PlayerId}, targetClientId={clientId}");
                 if (netObj != null && netObj.OwnerClientId == clientId) return p;
             }
             return null;
         }
-
-
-        /// <summary>
-        /// ВРЕМЕННЫЙ ТРАНСПОРТ (до синхронизации инвентаря через NetworkList).
-        /// Клиент кладёт еду в инвентарь нокаутнутого существа → RPC → сервер кладёт
-        /// в свой инвентарь и вызывает TryEatFood (еда съедается, прогресс растёт).
-        /// Когда появится NetworkList для ChestInventory — этот RPC станет не нужен.
-        /// </summary>
-        [Rpc(SendTo.Server)]
-        public void RequestFeedCreatureServerRpc(string itemId, int count, RpcParams rpcParams = default)
-        {
-            if (!IsServer) return;
-            if (_creature == null || !_creature.knockedOut || _creature.tamed) return;
-            if (string.IsNullOrEmpty(itemId) || count <= 0) return;
-
-            var itemDb = GameAssets.Instance?.ItemDatabase?.ItemLookup;
-            if (itemDb == null || !itemDb.TryGetValue(itemId, out var item))
-            {
-                Debug.LogWarning($"[Feed] Item '{itemId}' не найден в базе!");
-                return;
-            }
-
-            var senderPlayer = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
-            if (senderPlayer == null) return;
-
-            // PvE-защита (владелец)
-            // Debug.Log($"[Rpc.Feed] senderClientId={rpcParams.Receive.SenderClientId}, senderPlayer={senderPlayer?.PlayerId}, creatureOwner={_creature?.ownerPlayerId}");
-            if (!_creature.OnTamingFoodOffered(senderPlayer.PlayerId))
-            {
-                NotificationManager.Instance?.Show("Это существо приручает другой игрок", null);
-                return;
-            }
-
-            var inv = _creature.Interactable?.GetInventory();
-            if (inv?.Data == null) return;
-
-            // ВАЖНО: explicitActorId мог быть установлен на сервере (LocalPlayer = хост).
-            // Перезаписываем на реального отправителя (клиент), иначе OnFoodOffered
-            // воспримет хоста как «чужого» и перехватит владельца.
-            inv.Data.Context.explicitActorId = senderPlayer.PlayerId;
-
-            int added = inv.Data.AddItemAnywhere(item, count);
-
-            if (added <= 0) return;
-
-            // Съесть (если голодное) — прогресс, еда, владелец
-            _creature.Taming?.TryEatFood();
-        }
-
-        /// <summary>
-        /// ВРЕМЕННЫЙ ТРАНСПОРТ (до синхронизации инвентаря через NetworkList).
-        /// Клиент жмёт E на наркотике в инвентаре существа → RPC → сервер удаляет 1 шт.
-        /// из своего инвентаря и добавляет torpor.
-        /// </summary>
-        [Rpc(SendTo.Server)]
-        public void RequestUseNarcoticServerRpc(string itemId, RpcParams rpcParams = default)
-        {
-            if (!IsServer) return;
-            if (_creature == null || _creature.Data == null) return;
-            if (string.IsNullOrEmpty(itemId)) return;
-
-            var itemDb = GameAssets.Instance?.ItemDatabase?.ItemLookup;
-            if (itemDb == null || !itemDb.TryGetValue(itemId, out var item)) return;
-
-            var config = _creature.Config;
-            if (config == null || config.narcoticItem == null || item != config.narcoticItem) return;
-
-            // Удалить 1 шт. из серверного инвентаря существа
-            var inv = _creature.Interactable?.GetInventory();
-            if (inv?.Data == null) return;
-
-            var slot = inv.Data.slots.Find(s => !s.IsEmpty && s.item == item);
-            if (slot == null) return;
-            inv.Data.RemoveItemFromSlot(inv.Data.slots.IndexOf(slot), 1);
-
-            // Torpor
-            _creature.AddTorpor(config.narcoticTorporAmount);
-
-            if (!string.IsNullOrEmpty(_creature.TamingInstanceId))
-                TamingManager.Instance?.UpdateSave(_creature.TamingInstanceId);
-        }
-
 
         [Rpc(SendTo.Server)]
         public void RequestSetTamedCommandServerRpc(int commandType, int value, RpcParams rpcParams = default)
@@ -538,6 +486,7 @@ namespace Assets.Scripts.Creatures.Components
                 case TamedCommand.SetMating: IsMating.Value = value != 0; break;
                 case TamedCommand.SetTamedBehavior: TamedBehaviorValue.Value = value; break;
                 case TamedCommand.SetFollowDistance: FollowDistanceValue.Value = value; break;
+                case TamedCommand.Unclaim: _creature.Unclaim(); break;
             }
         }
 

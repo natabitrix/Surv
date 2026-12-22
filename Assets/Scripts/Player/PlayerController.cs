@@ -111,6 +111,23 @@ namespace Assets.Scripts.Player
         [SerializeField] private string _playerId = "player_001";
         public string PlayerId => _playerId;
 
+        /// <summary>
+        /// Синхронизированный статус «жив» (для AI на сервере).
+        /// Для локального игрока — из PlayerSurvivalSystem (авторитетно).
+        /// Для болванчика — из PlayerNetworkState.IsAlive (реплицировано с клиента).
+        /// </summary>
+        public bool IsAliveSynced()
+        {
+            if (LocalPlayer == this)
+                return _survivalSystem != null && _survivalSystem.IsAlive();
+
+            var netState = GetComponent<PlayerNetworkState>();
+            if (netState != null)
+                return netState.Health.Value > 0f;
+
+            return _survivalSystem != null && _survivalSystem.IsAlive();
+        }
+
         // === Память об атакующем (для питомцев AttackOwnerTarget) ===
         private Creature _lastAttacker;
         private float _lastAttackedTime = -999f;
@@ -192,7 +209,7 @@ namespace Assets.Scripts.Player
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
             {
 
-                var networkIdentity = GetComponent<PlayerNetworkIdentity>();
+                var networkIdentity = GetComponent<PlayerNetworkState>();
                 if (networkIdentity != null) Destroy(networkIdentity);
                 if (networkIdentity == null)
                 {

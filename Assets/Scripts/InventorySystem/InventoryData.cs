@@ -458,6 +458,26 @@ namespace Assets.Scripts.InventorySystem
             NotifyChanged();
         }
 
+        // public SerializableInventory ToSerializable(int size)
+        // {
+        //     var data = new SerializableInventory
+        //     {
+        //         slots = new SerializableInventorySlot[size]
+        //     };
+        //     for (int i = 0; i < size; i++)
+        //     {
+        //         var slot = slots[i];
+        //         string itemId = slot.item != null ? slot.item.Id : "";
+        //         data.slots[i] = new SerializableInventorySlot
+        //         {
+        //             itemId = itemId,
+        //             count = slot.count,
+        //             durability = slot.currentDurability // СОХРАНЕНИЕ прочности
+        //         };
+        //     }
+        //     return data;
+        // }
+
         public SerializableInventory ToSerializable(int size)
         {
             var data = new SerializableInventory
@@ -465,7 +485,9 @@ namespace Assets.Scripts.InventorySystem
                 slots = new SerializableInventorySlot[size]
             };
 
-            for (int i = 0; i < size; i++)
+            // Безопасный цикл: берём минимум из size и реального количества слотов
+            int count = Mathf.Min(size, slots?.Count ?? 0);
+            for (int i = 0; i < count; i++)
             {
                 var slot = slots[i];
                 string itemId = slot.item != null ? slot.item.Id : "";
@@ -473,15 +495,18 @@ namespace Assets.Scripts.InventorySystem
                 {
                     itemId = itemId,
                     count = slot.count,
-                    durability = slot.currentDurability // СОХРАНЕНИЕ прочности
+                    durability = slot.currentDurability
                 };
             }
 
+            // Остальные слоты (если size > slots.Count) остаются дефолтными (пустыми)
             return data;
         }
 
+
         public void NotifyChanged()
         {
+            Debug.Log($"[InventoryData.NotifyChanged] handlers={OnInventoryChanged?.GetInvocationList()?.Length ?? 0}");
             OnInventoryChanged?.Invoke();
 
         }

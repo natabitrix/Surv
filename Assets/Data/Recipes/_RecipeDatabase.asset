@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: _RecipeDatabase
   m_EditorClassIdentifier: Assembly-CSharp::Assets.Scripts.Crafting.RecipeDatabase
   _allRecipes:
+  - {fileID: 11400000, guid: 09506a563c77f0f40b2036a013c5e12a, type: 2}
   - {fileID: 11400000, guid: 59d0d4e869c54ec4f91615425e0da064, type: 2}
   - {fileID: 11400000, guid: c93f80eb00ac82d4987f70503b607e0b, type: 2}
   - {fileID: 11400000, guid: f382503840b246f4d8d848e739dfc2cf, type: 2}

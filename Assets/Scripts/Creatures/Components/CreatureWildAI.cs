@@ -36,6 +36,7 @@ namespace Assets.Scripts.Creatures.Components
         // === TICK ===
         // ==========================================
 
+
         public void Tick()
         {
             if (_creature == null) return;
@@ -72,7 +73,6 @@ namespace Assets.Scripts.Creatures.Components
             }
 
             // === 3. СТАНДАРТНОЕ ПОВЕДЕНИЕ ===
-
             if (_creature.PlayerTransform == null)
             {
                 SetState(State.Wander);
@@ -222,8 +222,10 @@ namespace Assets.Scripts.Creatures.Components
                         agent.isStopped = false;
                         break;
                     case State.Wander:
-                        agent.speed = _creature.Speed;
                         agent.isStopped = false;
+                        agent.speed = _creature.Speed;
+                        agent.autoRepath = true;
+                        agent.updateRotation = true;
                         break;
                     case State.Attack:
                         agent.isStopped = true;
@@ -268,10 +270,23 @@ namespace Assets.Scripts.Creatures.Components
             randomDirection += transform.position;
 
             if (NavMesh.SamplePosition(randomDirection, out NavMeshHit hit, _creature.WanderRange, NavMesh.AllAreas))
+            {
                 agent.SetDestination(hit.position);
+            }
+            else
+            {
+                Debug.Log($"[StartWandering] что-то не так с agent/NavMesh");
+            }
 
             float delay = Random.Range(_creature.MinWanderDelay, _creature.MaxWanderDelay);
             _nextWanderTime = Time.time + delay;
         }
+
+        public void ResetWanderState()
+        {
+            _isWandering = false;
+            _nextWanderTime = 0f;
+        }
+        
     }
 }

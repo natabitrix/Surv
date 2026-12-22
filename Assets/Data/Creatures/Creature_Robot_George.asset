@@ -46,6 +46,7 @@ MonoBehaviour:
   torporRecoveryRate: 2
   foodDrainRateKnockedOut: 2
   foodDrainRateTamed: 0.1
+  foodDrainRateDamaged: 1
   foodEatThresholdPercent: 0.9
   starvationDamagePerSecond: 1
   inventoryLootTable:

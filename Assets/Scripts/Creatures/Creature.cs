@@ -9,45 +9,48 @@ using Assets.Scripts.Player;
 using Assets.Scripts.Corpses;
 using System.Collections;
 using Unity.Netcode;
+using Assets.Scripts.InventorySystem;
+using Unity.Netcode.Components;
 
-// === СБОРКА ПРЕФАБА СУЩЕСТВА ===
-// 1. Импортировать модель с анимациями и материалами, создать Humanoid или Generic аватар из модели
-// 2. Перетащить модель на сцену, распаковать префаб модели
-// 3. На корень повесить компоненты Animator, NavMeshAgent, Creature
-// 4. Дочерние объекты: Меш, Скелет
-// 5. Создать материал с шейдером DamageRobotTexture (создать дамаженные текстуры, создать нормали из текстур)
-// 6. Скопировать клипы в папку префаба, в Idle, Walk-Run клипах установить LoopTime
-// 7. Скопировать AnimationController из другого существа, поменять клипы
-// 8. В Animator назначить AnimationController и созданный аватар
-// 9. В анимациях установить события:
-// 		на атаку: DealDamageToTarget(), SoundOnAttack()
-// 		на урон: SoundOnTakeDamage()
-// 		на смерть: SoundOnDeath()
-// 		на бег, ходьбу: SoundOnFootstep()
-// 10. Создать RagDoll на костях GameObject -> 3D Object -> Ragdoll... (Rigidbody, Collider, CharacterJoint)
-// 11. Создать кость DragRigidbody (повесить Rigidbody и CharacterJoint)
-// 12. Заполнить в Creature поля 
-// 		CreatureId - такой же как в CreatureDatа
-// 		CorpseDragRigidbody - часть тела за которую тащить труп (нога, рука)
-// 		InteractionCollider - рекомендуется Body или создать дочерний
-// 		CreatureRidingRiderAttachPoint - точка оседлания, дочерний трансформ к шее, спине
-// 		RagdollParts - кости на которых есть Rigidbody
-// 13. Запаковать префаб, перетащить в папку
-// 14. Создать ассет CreatureDatа, заполнить данные, CreatureId - такой же как в Creatur, ссылку на префаб
-// 15. Добавить ассет CreatureDatа в ассет _CreatureDatabase
-// 16. Добавить компонент на корень префаба NetworkObject
-// 17. Добавить компонент на корень префаба NetworkTransform: Authority Mode: Owner
-// 18. Добавить компонент на корень префаба RidingNetworkState
-// 19. Добавить компонент на корень префаба NetworkAnimator
-// 20. Добавить префаб в список существ в CreatureSpawner
-// 21. Добавить префаб в список префабов в ассет Network/CreaturePrefabs
+// === СБОРКА ПРЕФАБА СУЩЕСТВА ==
+// - Импортировать модель с анимациями и материалами, создать Humanoid или Generic аватар из модели
+// - Перетащить модель на сцену, распаковать префаб модели
+// - На корень повесить компоненты Animator, NavMeshAgent, Creature
+// - Дочерние объекты: Меш, Скелет
+// - Создать материал с шейдером DamageRobotTexture (создать дамаженные текстуры, создать нормали из текстур)
+// - Скопировать клипы в папку префаба, в Idle, Walk-Run клипах установить LoopTime
+// - Скопировать AnimationController из другого существа, поменять клипы
+// - В Animator назначить AnimationController и созданный аватар
+// - В анимациях установить события:
+//   - на атаку: DealDamageToTarget(), SoundOnAttack()
+//   - на урон: SoundOnTakeDamage()
+//   - на смерть: SoundOnDeath()
+//   - на бег, ходьбу: SoundOnFootstep()
+// - Создать RagDoll на костях GameObject -> 3D Object -> Ragdoll... (Rigidbody, Collider, CharacterJoint)
+// - Создать кость DragRigidbody (повесить Rigidbody и CharacterJoint)
+// - Заполнить в Creature поля:
+//   - CreatureId - такой же как в CreatureDatа
+//   - CorpseDragRigidbody - часть тела за которую тащить труп (нога, рука)
+//   - InteractionCollider - рекомендуется Body или создать дочерний
+//   - CreatureRidingRiderAttachPoint - точка оседлания, дочерний трансформ к шее, спине
+//   - RagdollParts - кости на которых есть Rigidbody
+// - Запаковать префаб, перетащить в папку
+// - Создать ассет CreatureDatа, заполнить данные, CreatureId - такой же как в Creatur, ссылку на префаб
+// - Добавить ассет CreatureDatа в ассет _CreatureDatabase
+// - Добавить компонент на корень префаба NetworkObject
+// - Добавить компонент на корень префаба NetworkTransform: Authority Mode: Owner
+// - Добавить компонент на корень префаба CreatureNetworkState
+// - Добавить компонент на корень префаба CreatureRidingNetworkState
+// - Добавить компонент на корень префаба NetworkAnimator
+// - Добавить компонент на корень префаба InventoryNetworkState
+// - Добавить префаб в список существ в CreatureSpawner
+// - Добавить префаб в список префабов в ассет Network/CreaturePrefabs
 
 
 namespace Assets.Scripts.Creatures
 {
     public class Creature : MonoBehaviour
     {
-
         private CreatureDatabase _creatureDatabase;
 
         [Tooltip("ID существа в базе (например, 'Robot_Mike')")]
@@ -93,7 +96,6 @@ namespace Assets.Scripts.Creatures
         [Header("RagdollController Ragdoll Settings")]
         public RagdollSettings RagdollControllerRagdollSettings;
 
-
         // Кэшированная ссылка на данные
         private CreatureData _data;
         public CreatureData Data => _data;
@@ -112,22 +114,11 @@ namespace Assets.Scripts.Creatures
             }
         }
 
-
         protected float health;
         protected float maxHealth;
         protected float stamina;
         protected float maxStamina;
         protected bool _isDead = false;
-
-
-        // Команды прирученного
-        // public bool isFollowing = false;
-        // public bool isWandering = false;
-        // public bool isMating = false;
-        // public TamedBehavior tamedBehavior = 0;
-        // public FollowDistance tamedFollowDistance = 0;
-        // public TamedBehavior DefaultTamedBehavior => Config.defaultTamedBehavior;
-        // public FollowDistance DefaultTamedFollowDistance => Config.defaultTamedFollowDistance;
 
         protected bool isFollowing;
         protected bool isWandering;
@@ -198,46 +189,14 @@ namespace Assets.Scripts.Creatures
         public void SetFood(float value) => food = Mathf.Clamp(value, 0f, maxFood);
         public void SetStamina(float value) => stamina = Mathf.Clamp(value, 0f, maxStamina);
         public void ReduceHealth(float amount) => health -= amount;
-
         public void SetFollowing(bool value) => isFollowing = value;
         public void SetWandering(bool value) => isWandering = value;
         public void SetMating(bool value) => isMating = value;
         public void SetTamedBehavior(TamedBehavior value) => tamedBehavior = value;
         public void SetFollowDistance(FollowDistance value) => followDistance = value;
         public void SetDead() { _isDead = true; knockedOut = false; health = 0; }
+        public void Heal(float amount) => health = Mathf.Clamp(health + amount, 0, maxHealth);
 
-        public void Heal(float amount)
-        {
-            health = Mathf.Clamp(health + amount, 0, maxHealth);
-        }
-
-        public void SetCreatureLayer()
-        {
-            int creatureLayer = LayerMask.NameToLayer("Creature");
-            if (creatureLayer != -1) SetLayerRecursively(gameObject, creatureLayer);
-            else Debug.LogWarning("[Creature] Слой 'Creature' не найден!");
-        }
-
-        protected void SetLayerRecursively(GameObject obj, int layer)
-        {
-            obj.layer = layer;
-            foreach (Transform child in obj.transform)
-                SetLayerRecursively(child.gameObject, layer);
-        }
-
-        public void TamedFromLoad()
-        {
-            tamed = true;
-            knockedOut = false;
-            SetCreatureLayer();
-            if (TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
-
-            // Синхронизируем загруженное состояние по сети
-            if (_netState != null && _netState.IsSpawned)
-                _netState.InitializeFromCreature();
-        }
-
-        [Header("Components")]
         private CreatureCombat _combat;
         private CreatureDeath _death;
         private CreatureKnockout _knockout;
@@ -313,7 +272,6 @@ namespace Assets.Scripts.Creatures
 
         private void Awake()
         {
-
             animator = GetComponent<Animator>();
             if (animator != null)
             {
@@ -369,20 +327,21 @@ namespace Assets.Scripts.Creatures
             // Если нет сети — отключаем сетевые компоненты
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
             {
-                var ridingNetworState = GetComponent<CreatureRidingNetworkState>();
-                if (ridingNetworState != null) Destroy(ridingNetworState);
-
-                var netState = GetComponent<CreatureNetworkState>();
-                if (netState != null) Destroy(netState);
-
-                var netTransform = GetComponent<Unity.Netcode.Components.NetworkTransform>();
+                var netTransform = GetComponent<NetworkTransform>();
                 if (netTransform != null) Destroy(netTransform);
 
                 var netObj = GetComponent<NetworkObject>();
                 if (netObj != null) Destroy(netObj);
+
+                var netState = GetComponent<CreatureNetworkState>();
+                if (netState != null) Destroy(netState);
+
+                var ridingNetState = GetComponent<CreatureRidingNetworkState>();
+                if (ridingNetState != null) Destroy(ridingNetState);
+
+                var invNetState = GetComponent<InventoryNetworkState>();
+                if (invNetState != null) Destroy(invNetState);
             }
-
-
         }
 
         private IEnumerator Start()
@@ -486,10 +445,7 @@ namespace Assets.Scripts.Creatures
                     _wildAI.Tick();
             }
             UpdateAnimation();
-
-
         }
-
 
         /// <summary>Ключ «своей группы»: трайб, а при его отсутствии — сам игрок.</summary>
         public string OwnerGroupKey =>
@@ -602,7 +558,7 @@ namespace Assets.Scripts.Creatures
             // Ищем среди ВСЕХ игроков (и LocalPlayer, и болванчики)
             foreach (var player in PlayerController.AllPlayers)
             {
-                if (player == null || !player.IsAlive()) continue; // Пропускаем мертвых
+                if (player == null || !player.IsAliveSynced()) continue; // Пропускаем мертвых
 
                 float dist = Vector3.Distance(transform.position, player.transform.position);
                 if (dist < minDist)
@@ -721,6 +677,33 @@ namespace Assets.Scripts.Creatures
             if (_knockout != null) _knockout.RecoverFromKnockout();
         }
 
+        public void SetCreatureLayer()
+        {
+            int creatureLayer = LayerMask.NameToLayer("Creature");
+            if (creatureLayer != -1) SetLayerRecursively(gameObject, creatureLayer);
+            else Debug.LogWarning("[Creature] Слой 'Creature' не найден!");
+        }
+
+        protected void SetLayerRecursively(GameObject obj, int layer)
+        {
+            obj.layer = layer;
+            foreach (Transform child in obj.transform)
+                SetLayerRecursively(child.gameObject, layer);
+        }
+
+        public void TamedFromLoad()
+        {
+            tamed = true;
+            knockedOut = false;
+            SetCreatureLayer();
+            if (TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
+
+            // Синхронизируем загруженное состояние по сети
+            if (_netState != null && _netState.IsSpawned)
+                _netState.InitializeFromCreature();
+        }
+
+
         // ==========================================
         // === ПРИРУЧЕНИЕ ===
         // ==========================================
@@ -735,12 +718,6 @@ namespace Assets.Scripts.Creatures
         // === КОМАНДЫ ===
         // ==========================================
 
-        // public void SetFollowing(bool value) => _commands?.SetFollowing(value);
-        // public void SetWandering(bool value) => _commands?.SetWandering(value);
-        // public void SetMating(bool value) => _commands?.SetMating(value);
-        // public void SetTamedBehavior(TamedBehavior value) => _commands?.SetTamedBehavior(value);
-        // public void SetFollowDistance(FollowDistance value) => _commands?.SetFollowDistance(value);
-
         public void ExecuteRadialAction(string actionId) => _commands?.ExecuteRadialAction(actionId);
         public string GetRadialRadioValue(string radioGroupId) => _commands?.GetRadialRadioValue(radioGroupId);
         public void SetRadialRadioValue(string radioGroupId, string radioValue) => _commands?.SetRadialRadioValue(radioGroupId, radioValue);
@@ -749,15 +726,17 @@ namespace Assets.Scripts.Creatures
 
         // ==========================================
         // === СОБЫТИЯ АНИМАЦИИ ===
+        // Методы здесь и вызываемые из подсистем не должны иметь одинаковое название, иначе двойные события по анимации
+        // т.к. подсистемы висят на том же объекте что и Creature
         // ==========================================
 
-        public void DealDamageToTarget() => _combat?.DealDamageToTarget();
-        public void SoundOnAttack(AnimationEvent animEv) => _audio?.SoundOnAttack(animEv);
-        public void SoundOnTakeDamage(AnimationEvent animEv) => _audio?.SoundOnTakeDamage(animEv);
-        public void SoundOnDeath(AnimationEvent animEv) => _audio?.SoundOnDeath(animEv);
+        public void DealDamageToTarget() => _combat?.CombatDealDamageToTarget();
+        public void SoundOnAttack(AnimationEvent animEv) => _audio?.AudioOnAttack(animEv);
+        public void SoundOnTakeDamage(AnimationEvent animEv) => _audio?.AudoOnTakeDamage(animEv);
+        public void SoundOnDeath(AnimationEvent animEv) => _audio?.AudioOnDeath(animEv);
         public void SoundOnFootstep(AnimationEvent animEv) => _audio?.SoundOnFootstep(animEv);
 
-        // private float _nextAnimLog = 0f;
+        // private float _nextLog = 0f;
         private void UpdateAnimation()
         {
             if (animator == null) return;
@@ -789,9 +768,9 @@ namespace Assets.Scripts.Creatures
             animator.SetBool(animIDIsMoving, currentSpeed > 0.1f);
 
 
-            // if (Time.time >= _nextAnimLog)
+            // if (Time.time >= _nextLog)
             // {
-            //     _nextAnimLog = Time.time + 5f;
+            //     _nextLog = Time.time + 5f;
             //     Debug.Log($"[UpdateAnimation] name={gameObject.name}, isOwner={netObj?.IsOwner}, " +
             //               $"agentVel={currentSpeed:F3}, isMoving={animator.GetBool(animIDIsMoving)}, " +
             //               $"isRidden={_riding?.IsRidden}, agentEnabled={_agent?.enabled}, " +

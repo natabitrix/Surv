@@ -52,7 +52,6 @@ namespace Assets.Scripts.Creatures.Components
 
         public InteractType GetInteractType()
         {
-
             // Прирученное: инвентарь (F) — только владелец или его трайб.
             if (_creature.tamed)
                 return CanLocalPlayerAccessTamed() ? InteractType.OpenTargetInventory : InteractType.None;
@@ -71,23 +70,24 @@ namespace Assets.Scripts.Creatures.Components
         private bool CanLocalPlayerAccessTamed()
         {
             var lp = PlayerController.LocalPlayer;
-            if (lp == null) {
-                
+            if (lp == null) 
+            {
                 Debug.LogWarning($"[CanLocalPlayerAccessTamed] PlayerController.LocalPlayer is null");
                 return false;
             }
 
-            if (string.IsNullOrEmpty(_creature.ownerPlayerId)) {
-                
+            if (string.IsNullOrEmpty(_creature.ownerPlayerId)) 
+            {   
                 Debug.LogWarning($"[CanLocalPlayerAccessTamed] _creature.ownerPlayerId is null");
                 return false;
             }
 
-            // Владелец
-            if (lp.PlayerId != _creature.ownerPlayerId) 
-                Debug.LogWarning($"[CanLocalPlayerAccessTamed] PlayerController.LocalPlayer.PlayerId != _creature.ownerPlayerId");
+            // Владелец 
+            if (lp.PlayerId == _creature.ownerPlayerId) 
+                return true;
+            // else
+                // Debug.LogWarning($"[CanLocalPlayerAccessTamed] PlayerController.LocalPlayer.PlayerId ({lp.PlayerId}) != Сreature.ownerPlayerId ({_creature.ownerPlayerId})");
 
-            if (lp.PlayerId == _creature.ownerPlayerId) return true;
 
             // Трайб (когда появится) — сравнение ownerTribeId с трайбом игрока.
             // Пока трайбов нет — только владелец.

@@ -13,6 +13,7 @@ using Assets.Scripts.UI.Notifications;
 using System;
 using Assets.Scripts.Core;
 using Assets.Scripts.Player.Profile;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Player
 {
@@ -132,6 +133,8 @@ namespace Assets.Scripts.Player
         private bool _identityReady = false;   // персонаж подтверждён, можно грузить/писать
         private bool _pendingFirstSave = false;   // новый игрок: сохранить после готовности компонентов
 
+        public IReadOnlyDictionary<string, int> HotbarSlotMap => hotbarSlotMap;
+
         /// <summary>
         /// Только подготовка справочников и контейнеров статов.
         /// Загрузка сейва и регистрация в реестре — исключительно через PlayerInitializer.
@@ -196,8 +199,6 @@ namespace Assets.Scripts.Player
             }
             _progressByPlayerId[_playerId] = this;
         }
-
-
 
         /// <summary>
         /// Шаг 2 оркестратора: читает сейв с диска или создаёт нового персонажа.
@@ -684,25 +685,72 @@ namespace Assets.Scripts.Player
 
         public void MarkItemAsHotbarPreferred(Item item, int slotIndex)
         {
+            // === СЕТЕВОЙ ПУТЬ: RPC вместо локального Save ===
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            {
+                // Оптимистично: применяем локально
+                if (slotIndex >= 0 && slotIndex < 10 && item != null)
+                    hotbarSlotMap[item.Id] = slotIndex;
+                else if (item != null)
+                    hotbarSlotMap.Remove(item.Id);
+
+                // Шлём RPC
+                var invNetState = GetComponent<PlayerInventoryNetworkState>();
+                if (invNetState != null && invNetState.IsSpawned && item != null)
+                {
+                    invNetState.RequestSetHotbarPreferenceServerRpc(
+                        item.Id, slotIndex, remove: slotIndex < 0 || slotIndex >= 10);
+                    // === СОХРАНЯЕМ ЛОКАЛЬНО ===
+                    Save("PlayerProgress.MarkItemAsHotbarPreferred.Network");
+                }
+
+                InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
+                return;
+            }
+
+            // === СИНГЛПЛЕЕР / ХОСТ: старая логика ===
             if (slotIndex >= 0 && item != null)
             {
                 if (slotIndex < 10)
-                {
                     hotbarSlotMap[item.Id] = slotIndex;
-                }
                 else
-                {
                     hotbarSlotMap.Remove(item.Id);
-                }
-
                 Save("PlayerProgress.MarkItemAsHotbarPreferred");
             }
         }
 
         public void UnmarkItemAsHotbarPreferred(Item item)
         {
-            hotbarSlotMap.Remove(item.Id);
+            // === СЕТЕВОЙ ПУТЬ ===
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            {
+                if (item != null) hotbarSlotMap.Remove(item.Id);
+
+                var invNetState = GetComponent<PlayerInventoryNetworkState>();
+                if (invNetState != null && invNetState.IsSpawned && item != null)
+                {
+                    invNetState.RequestSetHotbarPreferenceServerRpc(item.Id, -1, remove: true);
+                    // === СОХРАНЯЕМ ЛОКАЛЬНО ===
+                    Save("PlayerProgress.UnmarkItemAsHotbarPreferred.Network");
+                }
+
+                InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
+                return;
+            }
+
+            // === СИНГЛПЛЕЕР / ХОСТ ===
+            if (item != null) hotbarSlotMap.Remove(item.Id);
             Save("PlayerProgress.UnmarkItemAsHotbarPreferred");
+        }
+
+        /// <summary>
+        /// Тихая замена всей карты предпочтений хотбара (из сети).
+        /// НЕ вызывает Save() и НЕ отправляет RPC — только локальная запись + уведомление UI.
+        /// </summary>
+        internal void ApplyHotbarSlotMapSilent(Dictionary<string, int> map)
+        {
+            hotbarSlotMap = map ?? new Dictionary<string, int>();
+            InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
         }
 
         public void UnregisterPlayerController()
@@ -710,16 +758,23 @@ namespace Assets.Scripts.Player
             _playerController = null;
         }
 
+
+
         public void Save(string noteFrom = "")
         {
-            if (!_identityReady || _isDummy) return;  // не пишем player_001.sav
+            if (!_identityReady || _isDummy) return;
 
-            // ДОБАВЛЕНО (Пункт 9): на клиенте в мультиплеере не пишем на диск — только сервер
-            // if (SessionMode.IsMultiplayer && !SessionMode.IsServer)
-            //     return;
-            // УБРАНО: guard для клиента в мультиплеере.
-            // В хост-режиме клиент — отдельный процесс, должен писать свой сейв.
-            // Для dedicated сервера guard вернётся позже с правильной проверкой.
+            // === СЕТЕВОЙ GUARD: чужие болванчики не пишут на диск ===
+            // Болванчик (isDummy=true) никогда не должен сохранять — у него нет своего файла.
+            // Это уже проверено выше (_isDummy), но оставляем для ясности.
+
+            // Клиент в мультиплеере (не хост) НЕ пишет инвентарь на диск ТОЛЬКО если
+            // мы на выделенном сервере. В хост-режиме клиент — отдельный процесс,
+            // у него свой SaveDirectory и свой файл — он ДОЛЖЕН писать.
+            // Guard нужен только для dedicated server, когда клиент подключается к удалённому серверу.
+            // Пока dedicated нет — убираем блокировку полностью.
+            // TODO: Для dedicated сервера вернуть guard:
+            // if (SessionMode.IsDedicatedClient) return;
 
             var saveData = new PlayerSaveData
             {
@@ -805,8 +860,7 @@ namespace Assets.Scripts.Player
 
             File.WriteAllText(path, json);
 
-            // Debug.Log($"[PlayerProgress] Сохранено в {path}");
-            // Debug.Log($"Сохранено из [{noteFrom}]");
+            Debug.Log($"[PlayerProgress.Save] Сохранено из [{noteFrom}] в {path}");
 
         }
 

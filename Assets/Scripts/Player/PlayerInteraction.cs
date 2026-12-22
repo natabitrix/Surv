@@ -470,7 +470,6 @@ namespace Assets.Scripts.Player
 
         private void HandleTargetInventory()
         {
-            Debug.Log($"HandleTargetInventory0");
             if (!_isActive) return;
 
             if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
@@ -479,7 +478,6 @@ namespace Assets.Scripts.Player
                 return;
             }
 
-Debug.Log($"HandleTargetInventory1: {_allTargets}");
             // Верхом — F открывает инвентарь оседланного существа без анимации
             if (_playerController != null && _playerController.IsMounted)
             {
@@ -523,10 +521,16 @@ Debug.Log($"HandleTargetInventory1: {_allTargets}");
 
         public void OnInteractFinished(IInteractable specificTarget = null)
         {
+            if (!_isActive) return;
+
             // IInteractable target = specificTarget ?? (_allTargets.Count > 0 ? _allTargets[0] : null);
             IInteractable target = specificTarget ?? PickPrimaryInteractTarget();
 
-            // if (target == null) { Debug.Log("[OnInteractFinished] target == null"); return; }
+            if (target == null)
+            {
+                // Debug.Log("[OnInteractFinished] target == null");
+                return;
+            }
 
             // Debug.Log($"[OnInteractFinished] target={target.GetType().Name}, " +
             //           $"mb.enabled={(target is MonoBehaviour m ? m.enabled : true)}, " +
@@ -588,25 +592,25 @@ Debug.Log($"HandleTargetInventory1: {_allTargets}");
 
         public void OnOpenInventoryFinished(IInteractable specificTarget = null)
         {
+            // Debug.Log($"[OnOpenInventoryFinished] isActive={_isActive}, target={specificTarget}, pending={_pendingInteractionTarget}, allTargets={_allTargets.Count}");
+            // Только активный локальный игрок (не болванчик). Иначе AnimationEvent
+            // от NetworkAnimator на сервере (болванчик клиента) откроет UI хоста.
+            if (!_isActive) return;
+
             IInteractable target = specificTarget ?? _pendingInteractionTarget;
             _pendingInteractionTarget = null;
-            // if (target == null) return;
-
-            Debug.Log($"target: {target}");
 
             if (target == null && _allTargets.Count > 0)
             {
                 foreach (var t in _allTargets)
                 {
-                    Debug.Log($"t: {t}");
-
                     if (t is MonoBehaviour mb && !mb.enabled) continue;
 
                     if (t.GetInteractType() == InteractType.OpenTargetInventory ||
                         t.GetInteractType2() == InteractType.OpenTargetInventory)
                     {
                         target = t;
-                        Debug.Log($"GetInteractType(): {t.GetInteractType()}");
+                        // Debug.Log($"GetInteractType(): {t.GetInteractType()}");
                         break;
                     }
                 }
@@ -614,7 +618,7 @@ Debug.Log($"HandleTargetInventory1: {_allTargets}");
 
             if (target == null)
             {
-                Debug.LogWarning("[OnOpenInventoryFinished] target == null — пропускаем");
+                // Debug.LogWarning("[OnOpenInventoryFinished] target == null — пропускаем");
                 return;
             }
 
@@ -659,6 +663,7 @@ Debug.Log($"HandleTargetInventory1: {_allTargets}");
                     return;
                 }
             }
+
         }
 
         private void PerformInteractionRaycast()

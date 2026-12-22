@@ -29,7 +29,7 @@ namespace Assets.Scripts.Player.Profile
         private static Data _cached;
         private static bool _loaded;
 
-        // === НОВОЕ: разделение папок для билда и редактора ===
+        // === разделение папок для билда и редактора ===
         public static string SaveDirectory =>
             Path.Combine(Application.persistentDataPath,
                 Application.isEditor ? "Player_Editor" : "Player");

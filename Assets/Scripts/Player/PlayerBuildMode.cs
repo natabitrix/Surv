@@ -769,10 +769,14 @@ namespace Assets.Scripts.Player
             foreach (Transform child in _previewInstance.transform)
             {
                 if (_previewInstance.CompareTag("Door")) continue;
-                Destroy(child.gameObject);
+                
+                // Destroy(child.gameObject);
+                // Удаляем только потомков второго уровня и глубже, сам child оставляем
+                for (int i = child.childCount - 1; i >= 0; i--)
+                {
+                    Destroy(child.GetChild(i).gameObject);
+                }
             }
-
-
 
             ApplyPreviewMaterial(_previewInstance);
             _previewInstance.layer = LayerMask.NameToLayer("Ignore Raycast");

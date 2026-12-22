@@ -3,6 +3,7 @@ using UnityEngine;
 using Assets.Scripts.Core;
 using Assets.Scripts.Items;
 using Assets.Scripts.UI.Notifications;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Player
 {
@@ -86,30 +87,61 @@ namespace Assets.Scripts.Player
         public bool PickupItem(Item item, int amount = 1, float durability = -2f)
         {
             if (item == null || amount <= 0) return false;
-
-            // Болванчик не активирован оркестратором — сюда не попадёт.
-            // Проверка заменяет старую сверку с PlayerController.LocalPlayer.
             if (!_isActive || _progress == null) return false;
 
-            int added = _progress.AddItemToPlayerInventory(item, amount, durability);
-            if (added <= 0)
+            // === СЕТЕВОЙ ПУТЬ: оптимистично + RPC ===
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            {
+                // Оптимистично: применяем локально мгновенно
+                int added = _progress.AddItemToPlayerInventory(item, amount, durability);
+                if (added <= 0)
+                {
+                    NotificationManager.Instance?.Show("Инвентарь полон", null);
+                    return false;
+                }
+
+                // Шлём RPC на сервер
+                var invNetState = GetComponent<PlayerInventoryNetworkState>();
+                if (invNetState != null && invNetState.IsSpawned)
+                {
+                    float finalDurability = (durability == -2f)
+                        ? (item.hasDurability ? item.maxDurability : -1f)
+                        : durability;
+                    invNetState.RequestAddItemServerRpc(item.Id, added, finalDurability);
+                    // === СОХРАНЯЕМ ЛОКАЛЬНО (клиент в MP пишет свой сейв) ===
+                    _progress.Save("PlayerItemHandler.PickupItem.Network");
+                }
+
+                // Опыт и уведомление — локально (сервер не начисляет XP за подбор)
+                if (item.experienceOnPickup > 0)
+                    _progress.AddExperience(item.experienceOnPickup * added);
+
+                string text = added == amount
+                    ? $"Добавлено: {added}x {item.itemName}"
+                    : $"Добавлено: {added}x {item.itemName} (часть не влезла)";
+                NotificationManager.Instance?.Show(text, item.icon);
+                return true;
+            }
+
+            // === СИНГЛПЛЕЕР / ХОСТ: старая логика ===
+            int addedLocal = _progress.AddItemToPlayerInventory(item, amount, durability);
+            if (addedLocal <= 0)
             {
                 NotificationManager.Instance?.Show("Инвентарь полон", null);
                 return false;
             }
 
-            // Опыт начисляем за РЕАЛЬНО подобранное количество.
-            int xp = item.experienceOnPickup;
-            if (xp > 0)
-                _progress.AddExperience(xp * added);
+            if (item.experienceOnPickup > 0)
+                _progress.AddExperience(item.experienceOnPickup * addedLocal);
 
-            // Показываем реальное количество: могло влезть меньше запрошенного.
-            string text = added == amount
-                ? $"Добавлено: {added}x {item.itemName}"
-                : $"Добавлено: {added}x {item.itemName} (часть не влезла)";
-            NotificationManager.Instance?.Show(text, item.icon);
+            string textLocal = addedLocal == amount
+                ? $"Добавлено: {addedLocal}x {item.itemName}"
+                : $"Добавлено: {addedLocal}x {item.itemName} (часть не влезла)";
+
+            NotificationManager.Instance?.Show(textLocal, item.icon);
 
             _progress.Save("PlayerItemHandler.PickupItem");
+
             return true;
         }
 

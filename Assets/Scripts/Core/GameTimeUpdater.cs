@@ -18,7 +18,7 @@ namespace Assets.Scripts.Core
         private void Update()
         {
             // Мультиплеер — время идёт по серверу, не копим
-            if (SessionMode.IsMultiplayer) return;
+            if (NetRole.IsMultiplayer) return;
 
             // Пауза — не копим
             if (Time.timeScale <= 0f) return;

@@ -953,6 +953,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 555c11267c5cc4d48aa352cce845023a, type: 3}
       insertIndex: -1
       addedObject: {fileID: 5003372587948189895}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 555c11267c5cc4d48aa352cce845023a, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: -422958460139713664}
   m_SourcePrefab: {fileID: 100100000, guid: 555c11267c5cc4d48aa352cce845023a, type: 3}
 --- !u!1 &6162902790616000211 stripped
 GameObject:
@@ -995,6 +998,8 @@ MonoBehaviour:
   item: {fileID: 11400000, guid: 7fba259edd806e145b7fda6019d0ad58, type: 2}
   _interactionCollider: {fileID: 3471272973389730041}
   _inventory: {fileID: 0}
+  health: 0
+  maxHealth: 5000
   breakEffect: {fileID: 0}
   shatterer: {fileID: 0}
   hitDecaler: {fileID: 0}
@@ -1016,7 +1021,34 @@ MonoBehaviour:
   corpse: {fileID: 0}
   creature: {fileID: 0}
   structure: {fileID: 0}
-  IsStructure: 0
+  chest: {fileID: 0}
+--- !u!114 &-422958460139713664
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6162902790616000211}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 3278091880
+  InScenePlacedSourceGlobalObjectIdHash: 2773563517
+  m_InScenePlacedDisabledByDefault: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  m_InScenePlaced: 0
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 0
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
 --- !u!4 &6831071967758417001 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 555c11267c5cc4d48aa352cce845023a, type: 3}

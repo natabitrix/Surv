@@ -34,7 +34,7 @@ namespace Assets.Scripts.Core
         {
             get
             {
-                if (SessionMode.IsMultiplayer)
+                if (NetRole.IsMultiplayer)
                     return DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
                 return (long)_accumulatedGameTime;
@@ -57,7 +57,7 @@ namespace Assets.Scripts.Core
         {
             if (_initialized) return;
 
-            if (!SessionMode.IsMultiplayer)
+            if (NetRole.IsSinglePlayer)
                 LoadAccumulatedTime();
 
             // Debug.Log("===ПОРЯДОК ЗАГРУЗКИ===: GameTime Initialize");
@@ -69,7 +69,7 @@ namespace Assets.Scripts.Core
         /// </summary>
         public static void AddTime(float deltaSeconds)
         {
-            if (SessionMode.IsMultiplayer) return;
+            if (NetRole.IsMultiplayer) return;
             if (deltaSeconds <= 0f) return;
 
             _accumulatedGameTime += deltaSeconds;
@@ -81,7 +81,7 @@ namespace Assets.Scripts.Core
         /// </summary>
         public static void Save()
         {
-            if (SessionMode.IsMultiplayer) return;
+            if (NetRole.IsMultiplayer) return;
 
             string path = Path.Combine(Application.persistentDataPath, SAVE_FILE);
             try

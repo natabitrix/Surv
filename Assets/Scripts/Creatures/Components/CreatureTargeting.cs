@@ -125,7 +125,12 @@ namespace Assets.Scripts.Creatures.Components
             // 1. Игроки
             foreach (var player in PlayerController.AllPlayers)
             {
-                if (player == null || !player.IsAlive()) continue;
+                if (player == null) continue;
+
+                var progress = player.GetComponent<PlayerProgress>();
+                var survival = player.GetComponent<PlayerSurvivalSystem>();
+
+                if (!player.IsAliveSynced()) continue;
 
                 Transform targetPos = ResolvePlayerTargetTransform(player);
                 float d = Vector3.Distance(transform.position, targetPos.position);
@@ -154,10 +159,14 @@ namespace Assets.Scripts.Creatures.Components
             TargetResult? best = null;
             float bestDist = float.MaxValue;
 
+            // Debug.Log($"[Targeting.TamedAggressive] myGroup='{myGroup}', ownerPlayerId='{_creature.ownerPlayerId}', myOwnerTribe='{_creature.ownerTribeId}'");
+
             // 1. Игроки
             foreach (var player in PlayerController.AllPlayers)
             {
-                if (player == null || !player.IsAlive()) continue;
+                // Debug.Log($"[Targeting.TamedAggressive] player={player.name}, PlayerId='{player.PlayerId}', IsSameGroup={IsSameGroup(player.PlayerId, myGroup)}");
+
+                if (player == null || !player.IsAliveSynced()) continue;
                 if (IsSameGroup(player.PlayerId, myGroup)) continue;
 
                 Transform targetPos = ResolvePlayerTargetTransform(player);
@@ -188,7 +197,7 @@ namespace Assets.Scripts.Creatures.Components
         private TargetResult? FindTamedOwnerTarget(float radius)
         {
             var owner = FindLocalOwnerPlayer();
-            if (owner == null || !owner.IsAlive()) return null;
+            if (owner == null || !owner.IsAliveSynced()) return null;
 
             // Приоритет 1: защита хозяина — враг рядом с ним
             var protectTarget = FindEnemyNearPlayer(radius);
@@ -211,7 +220,7 @@ namespace Assets.Scripts.Creatures.Components
             // Игроки
             foreach (var player in PlayerController.AllPlayers)
             {
-                if (player == null || !player.IsAlive()) continue;
+                if (player == null || !player.IsAliveSynced()) continue;
                 if (IsSameGroup(player.PlayerId, myGroup)) continue;
 
                 Transform targetPos = ResolvePlayerTargetTransform(player);

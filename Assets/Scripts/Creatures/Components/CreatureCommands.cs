@@ -12,8 +12,8 @@ namespace Assets.Scripts.Creatures.Components
     public class CreatureCommands : MonoBehaviour
     {
         private Creature _creature;
-        private CreatureNetworkState _netState => _netState;
-        private bool IsNetReady => IsNetReady;
+        private CreatureNetworkState _netState => _creature.NetState;
+        private bool IsNetReady => _creature.NetState != null && _creature.NetState.IsSpawned;
 
         private void Awake() => Initialize(GetComponent<Creature>());
 
@@ -25,53 +25,6 @@ namespace Assets.Scripts.Creatures.Components
             if (_creature == null)
                 Debug.LogError($"[CreatureCommands] Нет Creature на {gameObject.name}!");
         }
-
-        // ==========================================
-        // === КОМАНДЫ (через NetState для синхронизации) ===
-        // ==========================================
-
-        // public void SetFollowing(bool value)
-        // {
-        //     if (!_creature.tamed) return;
-
-        //     _creature.SetFollowing(value);
-
-        //     if (value) SetWandering(false);
-        // }
-
-        // public void SetWandering(bool value)
-        // {
-        //     if (!_creature.tamed) return;
-
-        //     _creature.SetWandering(value);
-
-        //     if (value)
-        //     {
-        //         SetFollowing(false);
-        //         _creature.TamedAI.ResetWanderState();
-        //     }
-        // }
-
-        // public void SetMating(bool value)
-        // {
-        //     if (!_creature.tamed) return;
-
-        //     _creature.SetMating(value);
-        // }
-
-        // public void SetTamedBehavior(TamedBehavior value)
-        // {
-        //     if (!_creature.tamed) return;
-
-        //     _creature.SetTamedBehavior(value);
-        // }
-
-        // public void SetFollowDistance(FollowDistance value)
-        // {
-        //     if (!_creature.tamed) return;
-
-        //     _creature.SetFollowDistance(value);
-        // }
 
         // ==========================================
         // === КОМАНДЫ (через RPC на сервер) ===
@@ -189,13 +142,9 @@ namespace Assets.Scripts.Creatures.Components
 
                 // Действия
                 case "ride":
-                    if (_creature.Riding.IsRidden)
-                        _creature.Riding.ForceDismount();
+                    if (_creature.Riding.IsRidden) _creature.Riding.ForceDismount();
                     else
-                    {
-                        var pc = PlayerController.LocalPlayer;
-                        if (pc != null) _creature.Riding.Mount(pc);
-                    }
+                        if (PlayerController.LocalPlayer != null) _creature.Riding.Mount(PlayerController.LocalPlayer);
                     break;
 
                 case "open_inventory":
@@ -212,7 +161,10 @@ namespace Assets.Scripts.Creatures.Components
                     break;
 
                 case "unclaim":
-                    _creature.Unclaim();
+                    if (IsNetReady)
+                        _netState.RequestSetTamedCommandServerRpc((int)TamedCommand.Unclaim, 0);
+                    else
+                        _creature.Unclaim();   // синглплеер
                     break;
 
                 default:

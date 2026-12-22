@@ -8,6 +8,7 @@ using Assets.Scripts.Core;
 using Assets.Scripts.Items;
 using System.Collections;
 using Assets.Scripts.UI;
+using Assets.Scripts.Player.Profile;
 
 namespace Assets.Scripts.Loot
 {
@@ -49,7 +50,8 @@ namespace Assets.Scripts.Loot
             _itemDatabase = assets.ItemDatabase;
             _gameSettings = assets.GameSettings;
 
-            _saveDirectory = Path.Combine(Application.persistentDataPath, "LootBags");
+            _saveDirectory = Path.Combine(LocalProfile.SaveDirectory, "LootBags");
+
             if (!Directory.Exists(_saveDirectory))
                 Directory.CreateDirectory(_saveDirectory);
 
@@ -63,7 +65,7 @@ namespace Assets.Scripts.Loot
         }
 
         // ==========================================
-        // === НОВЫЙ МЕТОД: СОЗДАНИЕ СУМКИ ИЗ ПРЕДМЕТОВ ===
+        // === СОЗДАНИЕ СУМКИ ИЗ ПРЕДМЕТОВ ===
         // ==========================================
 
         /// <summary>
@@ -75,8 +77,8 @@ namespace Assets.Scripts.Loot
             Vector3 position,
             string ownerPlayerId = "world")
         {
-            // ДОБАВЛЕНО (Пункт 10): на клиенте в мультиплеере не создаём сумку — только сервер
-            if (SessionMode.IsMultiplayer && !SessionMode.IsServer)
+            // на клиенте в мультиплеере не создаём сумку — только сервер
+            if (NetRole.IsPureClient)
                 return null;
 
             if (items == null || items.Count == 0)
@@ -188,7 +190,7 @@ namespace Assets.Scripts.Loot
                 saveData.inventoryData = inventory.Data.ToSerializable(capacity);
             }
 
-            SaveLootBagToDisk(saveData);
+            SaveToDisk(saveData);
             _loadedLootBags[instanceId] = lootBagGO;
 
             // Debug.Log($"[LootBagManager] Сумка зарегистрирована: {instanceId} (owner: {ownerPlayerId})");
@@ -209,7 +211,7 @@ namespace Assets.Scripts.Loot
             if (string.IsNullOrEmpty(instanceId)) return;
             _loadedLootBags.Remove(instanceId);
 
-            string path = GetLootBagPath(instanceId);
+            string path = GetSavePath(instanceId);
             if (File.Exists(path))
             {
                 File.Delete(path);
@@ -220,24 +222,24 @@ namespace Assets.Scripts.Loot
         // === СОХРАНЕНИЕ НА ДИСК ===
         // ==========================================
 
-        private void SaveLootBagToDisk(LootBagSaveData data)
+        private void SaveToDisk(LootBagSaveData data)
         {
             try
             {
-                string path = GetLootBagPath(data.instanceId);
+                string path = GetSavePath(data.instanceId);
                 string json = JsonConvert.SerializeObject(data, Formatting.Indented);
                 File.WriteAllText(path, json);
+                Debug.Log($"[LootBagManager.SaveToDisk] сохранено в {path}");
             }
             catch (Exception e)
             {
-                Debug.LogError($"[LootBagManager] Ошибка сохранения сумки {data.instanceId}: {e.Message}");
+                Debug.LogError($"[LootBagManager] Ошибка сохранения: {e.Message}");
             }
         }
 
-        private string GetLootBagPath(string instanceId)
-        {
-            return Path.Combine(_saveDirectory, $"lootbag_{instanceId}.save");
-        }
+        private string GetSavePath(string instanceId)
+            => Path.Combine(_saveDirectory, $"taming_{instanceId}.save");
+
 
         // ==========================================
         // === ЗАГРУЗКА С ДИСКА ===

@@ -15,6 +15,8 @@ using System.Collections;
 using Assets.Scripts.UI;
 using Assets.Scripts.Creatures.Components;
 using Unity.Netcode.Components;
+using Assets.Scripts.Player.Profile;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Corpses
 {
@@ -63,7 +65,8 @@ namespace Assets.Scripts.Corpses
             _creatureDatabase = assets.CreatureDatabase;
             _itemDatabase = assets.ItemDatabase;
 
-            _saveDirectory = Path.Combine(Application.persistentDataPath, "Corpses");
+            _saveDirectory = Path.Combine(LocalProfile.SaveDirectory, "Corpses");
+
             if (!Directory.Exists(_saveDirectory))
                 Directory.CreateDirectory(_saveDirectory);
 
@@ -198,7 +201,7 @@ namespace Assets.Scripts.Corpses
             }
 
             corpse.SaveHarvestData(saveData);
-            SaveCorpseToDisk(saveData);
+            SaveToDisk(saveData);
 
             _loadedCorpses[instanceId] = corpseGO;
 
@@ -225,7 +228,7 @@ namespace Assets.Scripts.Corpses
             if (string.IsNullOrEmpty(instanceId)) return;
             _loadedCorpses.Remove(instanceId);
 
-            string path = GetCorpsePath(instanceId);
+            string path = GetSavePath(instanceId);
             if (File.Exists(path))
             {
                 File.Delete(path);
@@ -237,13 +240,14 @@ namespace Assets.Scripts.Corpses
         // === СОХРАНЕНИЕ НА ДИСК ===
         // ==========================================
 
-        private void SaveCorpseToDisk(CorpseSaveData data)
+        private void SaveToDisk(CorpseSaveData data)
         {
             try
             {
-                string path = GetCorpsePath(data.instanceId);
+                string path = GetSavePath(data.instanceId);
                 string json = JsonConvert.SerializeObject(data, Formatting.Indented);
                 File.WriteAllText(path, json);
+                Debug.Log($"[CorpseManager.SaveToDisk] сохранено в {path}");
             }
             catch (Exception e)
             {
@@ -251,10 +255,8 @@ namespace Assets.Scripts.Corpses
             }
         }
 
-        private string GetCorpsePath(string instanceId)
-        {
-            return Path.Combine(_saveDirectory, $"corpse_{instanceId}.save");
-        }
+        private string GetSavePath(string instanceId)
+            => Path.Combine(_saveDirectory, $"corpse_{instanceId}.save");
 
         // ==========================================
         // === ЗАГРУЗКА С ДИСКА ===
@@ -336,6 +338,20 @@ namespace Assets.Scripts.Corpses
             corpse.StartDespawnTimer(remainingTime);
 
             _loadedCorpses[data.instanceId] = corpseGO;
+
+            // === СЕТЕВОЙ СПАВН ===
+            if (NetRole.IsMultiplayer && NetRole.IsServer)
+            {
+                var netObj = corpseGO.GetComponent<NetworkObject>();
+                if (netObj != null)
+                {
+                    netObj.Spawn();   // <-- запускает OnNetworkSpawn на сервере и реплику на клиентах
+                }
+                else
+                {
+                    Debug.LogWarning($"[CorpseManager] На префабе '{corpseGO}' нет NetworkObject — тело не будет реплицироваться.");
+                }
+            }
         }
 
         /// <summary>
