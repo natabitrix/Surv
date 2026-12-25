@@ -112,19 +112,20 @@ namespace Assets.Scripts.InventorySystem
         /// </summary>
         public void OnInventoryReady()
         {
-            if (!IsServer) return;
-            TryBindServer();
+            if (IsServer)
+                TryBindServer();
+            else
+                ApplyNetworkListToInventoryData();
         }
-
+        
         private void TryBindServer()
         {
 
             if (!IsServer) return;
-            if (_bound) { Debug.Log($"[TryBindServer] _bound = true"); return; }
-
+            if (_bound) { Debug.Log($"[InventoryNetworkState.TryBindServer] _bound = true"); return; }
             if (_inventory == null) _inventory = GetComponent<ChestInventory>();
-            if (_inventory == null) { Debug.Log($"[TryBindServer] _inventory = null"); return; }
-            if (_inventory.Data == null) { Debug.Log($"[TryBindServer] _inventory.Data = null"); return; }
+            if (_inventory == null) { Debug.Log($"[InventoryNetworkState.TryBindServer] _inventory = null"); return; }
+            if (_inventory.Data == null) { Debug.Log($"[InventoryNetworkState.TryBindServer] _inventory.Data = null"); return; }
 
             BindToInventoryData();
             SyncInventoryToNetworkList();
@@ -137,8 +138,8 @@ namespace Assets.Scripts.InventorySystem
 
         private void BindToInventoryData()
         {
-            if (_inventory == null) { Debug.Log($"[BindToInventoryData] _inventory = null"); return; }
-            if (_inventory.Data == null) { Debug.Log($"[BindToInventoryData] _inventory.Data = null"); return; }
+            if (_inventory == null) { Debug.Log($"[InventoryNetworkState.BindToInventoryData] _inventory = null"); return; }
+            if (_inventory.Data == null) { Debug.Log($"[InventoryNetworkState.BindToInventoryData] _inventory.Data = null"); return; }
 
             var data = _inventory.Data;
 
@@ -163,10 +164,10 @@ namespace Assets.Scripts.InventorySystem
         {
             if (!IsServer) return;
 
-            Debug.Log($"OnServerInventoryChanged");
+            // Debug.Log($"OnServerInventoryChanged");
 
-            if (_inventory == null) { Debug.Log($"[OnServerInventoryChanged] _inventory = null"); return; }
-            if (_inventory.Data == null) { Debug.Log($"[OnServerInventoryChanged] _inventory.Data = null"); return; }
+            if (_inventory == null) { Debug.Log($"[InventoryNetworkState.OnServerInventoryChanged] _inventory = null"); return; }
+            if (_inventory.Data == null) { Debug.Log($"[InventoryNetworkState.OnServerInventoryChanged] _inventory.Data = null"); return; }
 
             SyncInventoryToNetworkList();
 
@@ -187,8 +188,8 @@ namespace Assets.Scripts.InventorySystem
         {
             if (!IsServer) return;
 
-            if (_inventory == null) { Debug.Log($"[SyncInventoryToNetworkList] _inventory = null"); return; }
-            if (_inventory.Data == null) { Debug.Log($"[SyncInventoryToNetworkList] _inventory.Data = null"); return; }
+            if (_inventory == null) { Debug.Log($"[InventoryNetworkState.SyncInventoryToNetworkList] _inventory = null"); return; }
+            if (_inventory.Data == null) { Debug.Log($"[InventoryNetworkState.SyncInventoryToNetworkList] _inventory.Data = null"); return; }
 
             var data = _inventory.Data;
             Size.Value = data.size;
@@ -509,7 +510,6 @@ namespace Assets.Scripts.InventorySystem
         private void HandleAddItem(PlayerController sender, InventoryData data, string itemId, int count)
         {
             if (string.IsNullOrEmpty(itemId) || count <= 0) return;
-
             var itemDb = GameAssets.Instance?.ItemDatabase?.ItemLookup;
             if (itemDb == null || !itemDb.TryGetValue(itemId, out var item)) return;
 
@@ -527,7 +527,11 @@ namespace Assets.Scripts.InventorySystem
                 }
             }
 
+            // Инициализировать Context, если null (для сундуков/трупов)
+            if (data.Context == null)
+                data.Context = new InventoryData.InventoryContext();
             data.Context.explicitActorId = sender.PlayerId;
+
             int added = data.AddItemAnywhere(item, count);
             if (added <= 0) return;
 

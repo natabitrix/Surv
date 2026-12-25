@@ -9,8 +9,7 @@ namespace Assets.Scripts.Player.Profile
     {
         private static string Root => LocalProfile.SaveDirectory;
 
-        public static string PlayerSavePath(string id) =>
-            Path.Combine(Root, $"Player_{id}.save");
+        public static string PlayerSavePath(string id) => Path.Combine(Root, $"Player_{id}.save");
 
         public static bool CharacterSaveExists(string id) =>
             !string.IsNullOrEmpty(id) && File.Exists(PlayerSavePath(id));

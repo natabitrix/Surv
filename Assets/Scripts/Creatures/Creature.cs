@@ -114,11 +114,11 @@ namespace Assets.Scripts.Creatures
             }
         }
 
-        protected float health;
+        public float health; // Временно public чтобы увидеть в инспекторе
         protected float maxHealth;
         protected float stamina;
         protected float maxStamina;
-        protected bool _isDead = false;
+        public bool _isDead = false; // Временно public чтобы увидеть в инспекторе
 
         protected bool isFollowing;
         protected bool isWandering;
@@ -357,6 +357,18 @@ namespace Assets.Scripts.Creatures
                 }
                 yield return null;
             }
+
+            // Проверить срабатывает ли этот код ведь если труп у него Creature неактивен
+            // Если существо уже мертво (клиент, late-join, ApplyDeathVisuals вызван до Start) —
+            // дозаполнить harvest-данные (harvestDrops, inventoryLootTable, maxHarvestHits).
+            if (IsDead())
+            {
+                var corpse = GetComponent<Corpse>();
+                if (corpse != null && corpse.enabled)
+                {
+                    _death?.ApplyHarvestDataToCorpse(corpse);   // нужен public/internal метод
+                }
+            }
         }
 
         void Update()
@@ -372,8 +384,7 @@ namespace Assets.Scripts.Creatures
 
             // Torpor уменьшается ТОЛЬКО на сервере (авторитетно).
             // Клиент получает обновления через NetworkVariable (OnTorporChanged).
-            bool isServer = NetworkManager.Singleton == null || NetworkManager.Singleton.IsServer;
-            if (isServer && torpor > 0f)
+            if (NetRole.IsServer && torpor > 0f)
             {
                 torpor = Mathf.Max(0f, torpor - Data.torporRecoveryRate * Time.deltaTime);
                 _netState?.SetTorpor(torpor);

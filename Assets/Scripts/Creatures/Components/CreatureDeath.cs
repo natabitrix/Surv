@@ -14,6 +14,7 @@ namespace Assets.Scripts.Creatures.Components
     public class CreatureDeath : MonoBehaviour
     {
         private Creature _creature;
+        private bool _deathVisualsApplied = false;
 
         private void Awake() => Initialize(GetComponent<Creature>());
 
@@ -38,11 +39,11 @@ namespace Assets.Scripts.Creatures.Components
         public void Die()
         {
             if (_creature == null) return;
+
             if (_creature.IsDead()) return;
 
             // Сеть: только сервер. В синглплеере NetworkManager.Singleton == null — работаем.
-            if (Unity.Netcode.NetworkManager.Singleton != null && !Unity.Netcode.NetworkManager.Singleton.IsServer)
-                return;
+            if (!NetRole.IsServer) return;
 
             // 1. Локальный флаг (на сервере) — чтобы IsDead() сразу вернул true
             _creature.SetDead();
@@ -129,34 +130,37 @@ namespace Assets.Scripts.Creatures.Components
         /// </summary>
         private void ApplyCorpseState()
         {
-            if (_creature == null || _creature.Data == null) return;
+            if (_creature == null) return;
 
-            // 1. Слой Corpse
             int corpseLayer = LayerMask.NameToLayer("Corpse");
             if (corpseLayer != -1) SetLayerRecursively(_creature.gameObject, corpseLayer);
 
             var corpse = _creature.GetComponent<Corpse>();
             if (corpse == null) return;
 
-            // 2. Включить Corpse
             corpse.enabled = true;
 
-            // 3. Harvest-данные из CreatureData
+            if (_creature.Data != null)
+            {
+                ApplyHarvestDataToCorpse(corpse);
+            }
+
+            corpse.CreateCorpseInventory("CreatureCorpse");
+
+            if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
+
+            if (CorpseManager.Instance != null)
+                CorpseManager.Instance.RemoveAliveComponentsFromCreatureCorpse(_creature.gameObject);
+        }
+
+        public void ApplyHarvestDataToCorpse(Corpse corpse)
+        {
+            if (_creature?.Data == null || corpse == null) return;
             var data = _creature.Data;
             corpse.harvestDrops = data.harvestDrops;
             corpse.inventoryLootTable = data.inventoryLootTable;
             corpse.maxHarvestHits = data.maxHarvestHits;
             corpse.InitializeCorpse();
-
-            // 4. Инвентарь (компонент; Data на клиенте пустая — синхронизация позже)
-            corpse.CreateCorpseInventory("CreatureCorpse");
-
-            // 5. RadialMenu
-            if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
-
-            // 6. Отключить живые компоненты (CreatureDeath не трогаем!)
-            if (CorpseManager.Instance != null)
-                CorpseManager.Instance.RemoveAliveComponentsFromCreatureCorpse(_creature.gameObject);
         }
 
         // ==========================================
@@ -171,8 +175,11 @@ namespace Assets.Scripts.Creatures.Components
         public void ApplyDeathVisuals()
         {
             if (_creature == null) return;
-            if (_creature.IsDead()) return;   // уже применено
+            if (_deathVisualsApplied) return;
 
+            Debug.Log($"[ApplyDeathVisuals] {_creature?.name} _deathVisualsApplied={_deathVisualsApplied} IsDead={_creature?.IsDead()}");
+
+            _deathVisualsApplied = true;
             _creature.SetDead();
 
             // 1. Остановить NavMeshAgent — иначе «бежит на месте»
@@ -194,7 +201,10 @@ namespace Assets.Scripts.Creatures.Components
             // 3. Ragdoll
             var ragdoll = _creature.GetComponent<RagdollController>();
             if (ragdoll != null)
+            {
                 ragdoll.ActivateRagdoll();
+                _creature.StartCoroutine(ragdoll.StopMovingRagdoll());   // ← добавить
+            }
 
             // 4. Отключить взаимодействие (живой коллайдер)
             if (_creature.InteractionCollider != null)

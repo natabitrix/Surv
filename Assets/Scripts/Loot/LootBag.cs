@@ -3,6 +3,7 @@ using Assets.Scripts.Interactables;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Core;
 using System.Collections;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Loot
 {
@@ -51,7 +52,7 @@ namespace Assets.Scripts.Loot
             }
 
             _rb = GetComponent<Rigidbody>();
-            
+
             // Убедимся, что физика включена при спавне
             if (_rb != null)
             {
@@ -60,15 +61,15 @@ namespace Assets.Scripts.Loot
 
                 // Генерируем случайное направление по X и Z
                 Vector3 randomPush = new Vector3(
-                    Random.Range(-100f, 100f), 
-                    0f, 
+                    Random.Range(-100f, 100f),
+                    0f,
                     Random.Range(-100f, 100f)
                 );
-                
+
                 // Применяем силу. ForceMode.Impulse дает мгновенный толчок
                 _rb.AddForce(randomPush, ForceMode.Impulse);
             }
-            
+
             // Запускаем корутину проверки остановки
             StartCoroutine(CheckSettling());
         }
@@ -89,7 +90,7 @@ namespace Assets.Scripts.Loot
                     SettleBag();
                     break;
                 }
-                
+
                 yield return null; // Ждем следующего кадра
             }
         }
@@ -118,7 +119,7 @@ namespace Assets.Scripts.Loot
             // Вместо отключения коллайдеров, меняем слой на тот, который не имеет коллизий
             // Предварительно создайте слой "LootGhost" в Unity и узнайте его ID
             // gameObject.layer = LayerMask.NameToLayer("LootGhost"); 
-            
+
             // Коллайдеры остаются включенными, но благодаря настройкам Physics Matrix они ни с чем не сталкиваются
             // При этом Raycast всё равно может их находить, если вы указываете нужный LayerMask в луче
 
@@ -337,7 +338,25 @@ namespace Assets.Scripts.Loot
                 LootBagManager.Instance.UnregisterLootBag(InstanceId);
             }
 
-            Destroy(gameObject);
+            // Сетевой despawn
+            if (NetRole.IsMultiplayer)
+            {
+                if (NetRole.IsServer)
+                {
+                    var netObj = GetComponent<NetworkObject>();
+                    if (netObj != null) netObj.Despawn(true);
+                    else Destroy(gameObject);
+                }
+                // Клиент: ничего не делаем, ждём Despawn от сервера
+                // (OnNetworkDespawn вызовется автоматически, NGO уничтожит объект)
+            }
+            else
+            {
+                // Синглплеер — локально
+                Destroy(gameObject);
+            }
+
+
         }
 
     }

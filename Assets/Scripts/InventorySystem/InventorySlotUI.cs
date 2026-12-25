@@ -459,7 +459,9 @@ namespace Assets.Scripts.InventorySystem
         {
             if (targetSlot == null) return false;
 
+            // ВАЖНО: Добавим параметр прочности в метод или берем из DragContext
             float droppedDurability = DragContext.draggedDurability;
+
             bool result;
 
             if (targetSlot.IsEmpty)
@@ -469,7 +471,7 @@ namespace Assets.Scripts.InventorySystem
                 targetSlot.currentDurability = droppedDurability;
                 result = true;
             }
-            else if (targetSlot.item == item && targetSlot.item.maxStack > 1)
+            else if (targetSlot.item == item && targetSlot.item.maxStack > 1) // Стакаем
             {
                 int space = item.maxStack - targetSlot.count;
                 if (space >= count)
@@ -486,10 +488,11 @@ namespace Assets.Scripts.InventorySystem
             }
             else
             {
+                // Swap
                 var originalSlot = GetOriginalSlot();
                 if (originalSlot == null)
                 {
-                    Debug.LogError("[MoveItemToSlot] Swap: originalSlot == null!");
+                    Debug.LogError("[MoveItemToSlot] Swap: originalSlot == null! Отмена, targetSlot не трогаем.");
                     return false;
                 }
 
@@ -509,6 +512,8 @@ namespace Assets.Scripts.InventorySystem
             }
 
             // === УВЕДОМИТЬ InventoryData ВЛАДЕЛЬЦЕВ ===
+            // Это ЕДИНСТВЕННЫЙ способ, которым мутация слотов становится видимой
+            // для OnInventoryChanged → SyncInventoryToNetworkList + SaveToDisk.
             NotifyOwnerDataChanged(owner);
             if (DragContext.fromOwner != owner)
                 NotifyOwnerDataChanged(DragContext.fromOwner);
@@ -516,13 +521,30 @@ namespace Assets.Scripts.InventorySystem
             return result;
         }
 
-        /// <summary>Уведомить InventoryData, которому принадлежит слот.</summary>
+        /// <summary>
+        /// Уведомить InventoryData, которому принадлежит слот.
+        /// Для Chest — через ChestUI.Data, для игрока — через PlayerProgress.
+        /// </summary>
         private void NotifyOwnerDataChanged(SlotOwner slotOwner)
         {
             switch (slotOwner)
             {
                 case SlotOwner.Chest:
-                    chestUI?.Data?.NotifyChanged();
+                    // Берём ChestUI, к которому относится слот-источник или цель.
+                    // Приоритет: _dragSourceChestUI (если тащим ИЗ сундука) → chestUI (если слот сам в сундуке)
+                    // → активный ChestUI из менеджера (если тащим В сундук).
+                    var targetChestUI = _dragSourceChestUI != null ? _dragSourceChestUI : chestUI;
+                    if (targetChestUI == null)
+                    {
+                        var mgr = ChestUIManager.Instance;
+                        if (mgr != null && mgr.IsOpened)
+                        {
+                            targetChestUI = PlayerController.LocalPlayer?
+                                .GetComponent<PlayerProgress>()?
+                                .inventoryManager?.View?.ChestUI;
+                        }
+                    }
+                    targetChestUI?.Data?.NotifyChanged();
                     break;
                 case SlotOwner.Hotbar:
                     _progress?.hotbarInventoryData?.NotifyChanged();

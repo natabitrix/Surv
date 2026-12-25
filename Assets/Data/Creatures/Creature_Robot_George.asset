@@ -25,7 +25,7 @@ MonoBehaviour:
     maxOxygen: 100
     maxWeight: 100
     maxSpeed: 2
-    maxDamage: 10
+    maxDamage: 100
     maxTorpor: 100
   combatProps:
     aggressionRadius: 30

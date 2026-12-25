@@ -13,6 +13,12 @@ MonoBehaviour:
   m_Name: LootBoxConfig
   m_EditorClassIdentifier: Assembly-CSharp::Assets.Scripts.InventorySystem.LootBoxConfig
   slots:
+  - item: {fileID: 11400000, guid: 5f39d66c0f7a9cc4ba138465438b25a2, type: 2}
+    count: 1
+    durabilityOverride: 300
+  - item: {fileID: 11400000, guid: 69fd5c78dc00af14d975536ced700dbc, type: 2}
+    count: 1
+    durabilityOverride: 300
   - item: {fileID: 11400000, guid: 711784597c887ec488d4c7417899ae02, type: 2}
     count: 1000
     durabilityOverride: 0
@@ -37,9 +43,6 @@ MonoBehaviour:
   - item: {fileID: 11400000, guid: 0bcb0453a194c7f4685e25e56c667d4c, type: 2}
     count: 1000
     durabilityOverride: 0
-  - item: {fileID: 11400000, guid: 5f39d66c0f7a9cc4ba138465438b25a2, type: 2}
-    count: 1
-    durabilityOverride: 100
   - item: {fileID: 11400000, guid: b19d2f4c7ba131048a2401153ffd9244, type: 2}
     count: 100
     durabilityOverride: 0
@@ -62,4 +65,4 @@ MonoBehaviour:
     count: 10
     durabilityOverride: 0
   inventorySize: 20
-  resetOnOpen: 0
+  resetOnOpen: 1

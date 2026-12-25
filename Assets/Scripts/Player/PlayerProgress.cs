@@ -62,10 +62,10 @@ namespace Assets.Scripts.Player
         public int EngramPoints => _engramPoints;
 
         // Данные систем
-        public InventoryData hotbarInventoryData; // 10 слотов
-        public InventoryData mainInventoryData;   // 100 слотов
+        [NonSerialized] public InventoryData hotbarInventoryData; // 10 слотов
+        [NonSerialized] public InventoryData mainInventoryData;   // 100 слотов
+        [NonSerialized] public EngramData engramData;
 
-        public EngramData engramData;
         private Dictionary<string, int> hotbarSlotMap = new();
 
         // Начальный набор выдаваемых предметов новому игроку
@@ -146,7 +146,6 @@ namespace Assets.Scripts.Player
             InitializeStats();
         }
 
-
         private void LateUpdate()
         {
             // Кэшируем позицию каждый кадр, пока PlayerController существует
@@ -213,6 +212,8 @@ namespace Assets.Scripts.Player
             if (hotbarInventoryData == null) hotbarInventoryData = new InventoryData(10);
             else hotbarInventoryData.Clear(10);
 
+            // Debug.Log($"[PlayerProgress.LoadData 1] mainInventoryData.slots.Count={mainInventoryData?.slots?.Count}, hotbarInventoryData.slots.Count={hotbarInventoryData?.slots?.Count}");
+
             if (mainInventoryData == null) mainInventoryData = new InventoryData(INVENTORY_SIZE);
             else mainInventoryData.Clear(INVENTORY_SIZE);
 
@@ -260,6 +261,8 @@ namespace Assets.Scripts.Player
 
                 UpdateEngramAvailability();
 
+                // Debug.Log($"[PlayerProgress.LoadData 2] mainInventoryData.slots.Count={mainInventoryData?.slots?.Count}, hotbarInventoryData.slots.Count={hotbarInventoryData?.slots?.Count}");
+
             }
             else
             {
@@ -282,8 +285,12 @@ namespace Assets.Scripts.Player
 
             }
 
-            // ДОБАВЛЕНО (Шаг 2.2): загрузка завершена — обновить всё
+            // Debug.Log($"[PlayerProgress.LoadData 3] mainInventoryData.slots.Count={mainInventoryData?.slots?.Count}, hotbarInventoryData.slots.Count={hotbarInventoryData?.slots?.Count}");
+
             InventoryEventsHub.Instance?.Notify(InventoryChangeKind.All);
+
+            // Debug.Log($"[PlayerProgress.LoadData 4] mainInventoryData.slots.Count={mainInventoryData?.slots?.Count}, hotbarInventoryData.slots.Count={hotbarInventoryData?.slots?.Count}");
+
         }
 
         /// <summary>
@@ -680,6 +687,8 @@ namespace Assets.Scripts.Player
                 Debug.LogWarning($"[AddItem] Не удалось добавить {item.itemName} x{amount} — инвентарь полон");
             }
 
+            // Debug.Log($"[AddItemToPlayerInventory] item={item.itemName}, count={amount}, mainSlots={mainInventoryData?.slots?.Count}, hotbarSlots={hotbarInventoryData?.slots?.Count}");
+
             return actuallyAdded;
         }
 
@@ -860,7 +869,7 @@ namespace Assets.Scripts.Player
 
             File.WriteAllText(path, json);
 
-            Debug.Log($"[PlayerProgress.Save] Сохранено из [{noteFrom}] в {path}");
+            // Debug.Log($"[PlayerProgress.Save] Сохранено из [{noteFrom}] в {path}");
 
         }
 

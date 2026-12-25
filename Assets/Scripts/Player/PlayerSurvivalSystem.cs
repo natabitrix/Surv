@@ -11,6 +11,7 @@ using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
 using Assets.Scripts.Player;
 using Assets.Scripts.UI;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -94,6 +95,28 @@ namespace Assets.Scripts.Player
                 Debug.LogError("[PlayerSurvivalSystem] PlayerProgress not found on this player!", this);
 
             // Debug.Log("===ЗАГРУЗКА===: PlayerSurvivalSystem Awake");
+        }
+
+        private void OnEnable()
+        {
+            if (_netState != null)
+            {
+                _netState.OnServerDeathApplied -= HandleServerDeathApplied;
+                _netState.OnServerDeathApplied += HandleServerDeathApplied;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (_netState != null)
+                _netState.OnServerDeathApplied -= HandleServerDeathApplied;
+        }
+
+        private void SubscribeServerDeath()
+        {
+            if (_netState == null) return;
+            _netState.OnServerDeathApplied -= HandleServerDeathApplied;
+            _netState.OnServerDeathApplied += HandleServerDeathApplied;
         }
 
         /// <summary>
@@ -183,6 +206,8 @@ namespace Assets.Scripts.Player
                     }
                 }
             }
+
+            SubscribeServerDeath();
         }
 
         private static string LocalProfileDisplayNameSafe()
@@ -321,27 +346,142 @@ namespace Assets.Scripts.Player
         /// </summary>
         private void Update()
         {
-            // Если игрок ещё не сконфигурирован или не готов к обработке смерти — выходим
             if (!_isReady || !_isConfigured) return;
-
-            // Если уже мёртв — ничего не делаем (рутина либо уже запущена, либо это Pre-loaded Dead)
             if (_isDead) return;
 
-            if ((DieManually || _health <= 0f) && !_isDead)
+            // --- Ручная смерть (DieManually / кнопка Die) ---
+            if (DieManually)
             {
-                _isDead = true;
-                _health = 0f;
-                _statsDirty = true;
-                SyncToNetwork();
-                StopConsumption();
-                StartCoroutine(OnPlayerDeathRoutine());
+                DieManually = false;
+
+                if (NetRole.IsServer || NetRole.IsSinglePlayer)
+                    ApplyDeathOnServer();
+                else if (_netState != null && _netState.IsSpawned)
+                    _netState.RequestManualDeathServerRpc();
+                return;
             }
+
+            // --- Смерть от статов: решает ТОЛЬКО сервер/сингл ---
+            if (_health <= 0f && (NetRole.IsServer || NetRole.IsSinglePlayer))
+                ApplyDeathOnServer();
         }
+
+        /// <summary>
+        /// Вызывается на клиенте из PlayerNetworkState.OnIsAliveChanged(false).
+        /// Труп уже создан сервером и реплицирован. Клиент только показывает UI.
+        /// </summary>
+        public void ApplyNetworkDeathToClient()
+        {
+            if (_isDead) return;
+            if (NetRole.IsServer) return; // хост обрабатывает смерть через HandleServerDeathApplied
+
+            _isDead = true;
+            _health = 0f;
+            StopConsumption();
+
+            // === КЛИЕНТ: сохраняем статус смерти и очищаем инвентарь ===
+            // Сервер (dummy) не сохраняет — это делает клиент у себя.
+            if (_progress != null && !_progress.IsDummy)
+            {
+                ClearInventoryData(_progress.mainInventoryData);
+                ClearInventoryData(_progress.hotbarInventoryData);
+                _progress.MarkAsDead(killerId: "Unknown", deathPos: transform.position);
+                _progress.Save("PlayerDeath.ClientSide");
+            }
+
+            var pc = _progress != null ? _progress.playerController : null;
+            if (pc != null)
+            {
+                pc?.RidingController?.CurrentMount?.ForceDismount();
+
+                if (pc.Equipment != null && pc.Equipment.IsEquipped)
+                    pc.Equipment.Unequip();
+
+                if (pc.BuildMode != null && pc.BuildMode.IsActive())
+                    pc.BuildMode.ExitBuildMode();
+
+                TogglePlayerActive(pc, false);
+                pc.ClearCurrentCombatTarget();
+            }
+
+            StartCoroutine(ClientDeathUIDelay());
+        }
+
+        private IEnumerator ClientDeathUIDelay()
+        {
+            yield return new WaitForSecondsRealtime(_deathScreenDelay);
+            ShowDeathUI();
+            OnPlayerDied?.Invoke();
+        }
+
+        /// <summary>
+        /// Запрос смерти на сервере/в сингле. НЕ применяет смерть сама —
+        /// только приводит PlayerNetworkState к Health=0/IsAlive=false.
+        /// Это поднимает OnServerDeathApplied → HandleServerDeathApplied,
+        /// который и делает всю работу. В сингле/без NetworkState —
+        /// вызываем HandleServerDeathApplied напрямую.
+        /// </summary>
+        private void ApplyDeathOnServer()
+        {
+            if (!NetRole.IsServer && !NetRole.IsSinglePlayer) return;
+            if (_isDead) return;
+
+            if (_netState != null && _netState.IsServer)
+            {
+                // SetHealth(0) → IsAlive=false → OnServerDeathApplied → HandleServerDeathApplied.
+                // Если Health уже 0 (например, умер от статов и SyncToNetwork уже записал 0),
+                // SetHealth вернётся раньше и событие НЕ поднимется — поэтому:
+                if (_netState.Health.Value <= 0f)
+                    HandleServerDeathApplied();
+                else
+                    _netState.SetHealth(0f);
+                return;
+            }
+
+            // Синглплеер без NetworkState (или NetworkState не сервер — не должно быть)
+            HandleServerDeathApplied();
+        }
+
+        /// <summary>
+        /// Единственная точка фактического применения смерти на сервере/в сингле.
+        /// Вызывается:
+        ///   - из OnServerDeathApplied (когда PlayerNetworkState.SetHealth довёл Health до 0,
+        ///     например CreatureCombat бьёт игрока напрямую через netState.SetHealth);
+        ///   - из ApplyDeathOnServer (когда сеть не поднята / Health уже 0).
+        /// Идемпотентно.
+        /// </summary>
+        private void HandleServerDeathApplied()
+        {
+            Debug.Log($"[PlayerSurvivalSystem.HandleServerDeathApplied] IsServer={NetRole.IsServer}, IsSingle={NetRole.IsSinglePlayer}, _isDead={_isDead}");
+            if (!NetRole.IsServer && !NetRole.IsSinglePlayer) return;
+            if (_isDead) return;
+
+            _isDead = true;
+            _health = 0f;
+            _statsDirty = true;
+            StopConsumption();
+
+            StartCoroutine(OnPlayerDeathRoutine());
+        }
+
 
         private IEnumerator OnPlayerDeathRoutine()
         {
-            var pc = _progress != null ? _progress.playerController : null;
-            if (pc == null) yield break;
+            if (!NetRole.IsServer && !NetRole.IsSinglePlayer) yield break;
+
+            Debug.Log($"OnPlayerDeathRoutine 0");
+
+            var pc = GetComponent<PlayerController>();
+            if (pc == null && _progress != null)
+                pc = _progress.playerController;
+            if (pc == null)
+            {
+                Debug.LogError("[PlayerSurvivalSystem] OnPlayerDeathRoutine: pc == null, труп не создан!", this);
+                yield break;
+            }
+
+            // var pc = _progress != null ? _progress.playerController : null;
+            // if (pc == null) yield break;
 
             pc?.RidingController?.CurrentMount?.ForceDismount();
 
@@ -354,55 +494,95 @@ namespace Assets.Scripts.Player
             TogglePlayerActive(pc, false);
             pc.ClearCurrentCombatTarget();
 
-            // Страховка: ждём менеджер трупов, а не теряем труп и инвентарь.
-            if (CorpseManager.Instance == null)
+            Debug.Log($"OnPlayerDeathRoutine 1");
+
+            // === СЕРВЕРНАЯ ЧАСТЬ: труп, сейв, инвентарь ===
+            if (NetRole.IsServer || NetRole.IsSinglePlayer)
             {
-                Debug.LogWarning("[PlayerSurvivalSystem] CorpseManager ещё не готов — ожидание перед созданием трупа.", this);
-                float t = 0f;
-                while (CorpseManager.Instance == null && t < 10f)
-                {
-                    t += Time.unscaledDeltaTime;
-                    yield return null;
-                }
                 if (CorpseManager.Instance == null)
                 {
-                    Debug.LogError("[PlayerSurvivalSystem] CorpseManager так и не появился. Труп не создан.", this);
-                    yield break;
+                    Debug.LogWarning("[PlayerSurvivalSystem] CorpseManager ещё не готов — ожидание перед созданием трупа.", this);
+                    float t = 0f;
+                    while (CorpseManager.Instance == null && t < 10f)
+                    {
+                        t += Time.unscaledDeltaTime;
+                        yield return null;
+                    }
+                    if (CorpseManager.Instance == null)
+                    {
+                        Debug.LogError("[PlayerSurvivalSystem] CorpseManager так и не появился. Труп не создан.", this);
+                    }
+                }
+
+                Debug.Log($"OnPlayerDeathRoutine 2");
+
+                if (CorpseManager.Instance != null)
+                {
+
+                    Debug.Log($"OnPlayerDeathRoutine 3");
+
+
+                    GameObject corpseBodyPrefab = CorpseManager.Instance.CorpseBodyPrefab;
+                    GameObject playerCorpseGO = Instantiate(corpseBodyPrefab, pc.transform.position, Quaternion.identity);
+
+                    if (playerCorpseGO.TryGetComponent<Corpse>(out var corpse))
+                    {
+                        corpse.enabled = true;
+                        corpse.ActivateRagdoll();
+                        corpse.StartCoroutine(corpse.StopMovingRagdoll());
+                        corpse.InitializeCorpse();
+
+                        corpse.CreateCorpseInventory("PlayerCorpse");
+                        corpse.CopyPlayerItemsToCorpse(_progress.mainInventoryData, _progress.hotbarInventoryData);
+
+                        if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
+                    }
+
+                    string playerId = _progress != null ? _progress.PlayerId : "unknown";
+                    CorpseManager.Instance.RegisterCorpse(playerCorpseGO, playerId);
+
+                    // === СЕТЕВОЙ СПАВН ===
+                    if (NetRole.IsServer && NetRole.IsMultiplayer)
+                    {
+                        var netObj = playerCorpseGO.GetComponent<NetworkObject>();
+                        if (netObj != null)
+                            netObj.Spawn();
+                        else
+                            Debug.LogWarning("[PlayerSurvivalSystem] На префабе трупа игрока нет NetworkObject — труп не будет реплицироваться.");
+                    }
+
+                }
+
+                ClearInventoryData(_progress.mainInventoryData);
+                ClearInventoryData(_progress.hotbarInventoryData);
+                _progress.Save("PlayerDeath.ClearedInventory");
+
+                // === СОХРАНЯЕМ СТАТУС СМЕРТИ ===
+                _progress.MarkAsDead(killerId: "Unknown", deathPos: pc.transform.position);
+                _progress.Save("PlayerDeath.MarkedDead");
+            }
+
+            // Серверный хост-игрок тоже должен увидеть экран смерти.
+            // У чистого клиента UI показывает ApplyNetworkDeathToClient.
+            if (NetRole.IsServer && NetRole.IsClient)
+            {
+                // yield return new WaitForSecondsRealtime(_deathScreenDelay);
+                // ShowDeathUI();
+                // OnPlayerDied?.Invoke();
+
+                var localPc = PlayerController.LocalPlayer;
+                bool isLocalHostPlayer = localPc != null && localPc == pc;
+
+                if (isLocalHostPlayer)
+                {
+                    yield return new WaitForSecondsRealtime(_deathScreenDelay);
+                    Debug.Log($"ShowDeathUI: ");
+                    ShowDeathUI();
+                    OnPlayerDied?.Invoke();
                 }
             }
-
-            GameObject corpseBodyPrefab = CorpseManager.Instance.CorpseBodyPrefab;
-            GameObject playerCorpseGO = Instantiate(corpseBodyPrefab, pc.transform.position, Quaternion.identity);
-
-            if (playerCorpseGO.TryGetComponent<Corpse>(out var corpse))
-            {
-                corpse.enabled = true;
-                corpse.ActivateRagdoll();
-                corpse.StartCoroutine(corpse.StopMovingRagdoll());
-                corpse.InitializeCorpse();
-
-                corpse.CreateCorpseInventory("PlayerCorpse");
-                corpse.CopyPlayerItemsToCorpse(_progress.mainInventoryData, _progress.hotbarInventoryData);
-
-                if (corpse.TryGetComponent<RadialMenu>(out var menu)) menu.enabled = true;
-            }
-
-            string playerId = _progress != null ? _progress.PlayerId : "unknown";
-            CorpseManager.Instance.RegisterCorpse(playerCorpseGO, playerId);
-
-            ClearInventoryData(_progress.mainInventoryData);
-            ClearInventoryData(_progress.hotbarInventoryData);
-            _progress.Save("PlayerDeath.ClearedInventory");
-
-            // === СОХРАНЯЕМ СТАТУС СМЕРТИ ===
-            _progress.MarkAsDead(killerId: "Unknown", deathPos: pc.transform.position);
-            _progress.Save("PlayerDeath.MarkedDead");
-
-            yield return new WaitForSecondsRealtime(_deathScreenDelay);
-
-            ShowDeathUI();
-            OnPlayerDied?.Invoke();
         }
+
 
         /// <summary>
         /// Имитация смерти для загруженного мёртвого персонажа.
@@ -414,6 +594,8 @@ namespace Assets.Scripts.Player
         {
             var pc = _progress != null ? _progress.playerController : null;
             if (pc == null) return;
+
+            Debug.Log($"KillWithoutCorpse");
 
             // 1. Отключаем все системы игрока (как в OnPlayerDeathRoutine)
             TogglePlayerActive(pc, false);
@@ -667,19 +849,36 @@ namespace Assets.Scripts.Player
         /// </summary>
         public void TakeDamage(float damage, Creature attackerCreature = null)
         {
-            _health = Mathf.Max(0f, _health - damage);
-            OnSurvivalStatsChanged?.Invoke();
+            if (damage <= 0f) return;
 
+            // Локальный визуал/фидбэк (не влияет на авторитетное здоровье)
             if (damage > 0f)
                 OnPlayerDamaged?.Invoke(damage);
 
-            _statsDirty = true;
-            SyncToNetwork();
-
-            if (attackerCreature != null)
+            if (NetRole.IsServer || NetRole.IsSinglePlayer)
             {
-                var pc = GetComponent<PlayerController>();
-                pc?.NotifyAttackedBy(attackerCreature);
+                // Сервер/сингл: применяем напрямую
+                _health = Mathf.Max(0f, _health - damage);
+                OnSurvivalStatsChanged?.Invoke();
+                _statsDirty = true;
+                SyncToNetwork(); // → SetHealth → при 0 → OnServerDeathApplied
+
+                if (attackerCreature != null)
+                {
+                    var pc = GetComponent<PlayerController>();
+                    pc?.NotifyAttackedBy(attackerCreature);
+                }
+            }
+            else if (_netState != null && _netState.IsSpawned)
+            {
+                // Чистый клиент: просим сервер применить урон
+                _netState.RequestDamageServerRpc(damage);
+
+                if (attackerCreature != null)
+                {
+                    var pc = GetComponent<PlayerController>();
+                    pc?.NotifyAttackedBy(attackerCreature);
+                }
             }
         }
 

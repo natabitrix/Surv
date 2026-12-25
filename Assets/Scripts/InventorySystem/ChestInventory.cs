@@ -78,7 +78,7 @@ namespace Assets.Scripts.InventorySystem
                 saveKey = newSaveKey;
             }
 
-            Debug.Log($"[ChestInventory.Initialize] saveKey: {saveKey}; size: {size}");
+            // Debug.Log($"[ChestInventory.Initialize] saveKey: {saveKey}; size: {size}");
 
 
             // Пересоздаём Data с новым размером
@@ -102,25 +102,25 @@ namespace Assets.Scripts.InventorySystem
         /// </summary>
         public void SaveToDisk()
         {
-            DebugDumpState("SaveToDisk start");
+            // DebugDumpState("SaveToDisk start");
             if (NetRole.IsPureClient) return;
             if (IsCorpseInventory()) return;
             if (IsStaticLootBox) return;
 
-            Debug.Log($"[ChestInventory.SaveToDisk]");
+            // Debug.Log($"[ChestInventory.SaveToDisk]");
             try
             {
                 SerializableInventory data = Data.ToSerializable(size);
                 string path = GetSavePath(saveKey);
                 string json = JsonConvert.SerializeObject(data, Formatting.Indented);
                 File.WriteAllText(path, json);
-                Debug.Log($"[ChestInventory.SaveToDisk] сохранено в {path}");
+                // Debug.Log($"[ChestInventory.SaveToDisk] сохранено в {path}");
             }
             catch (Exception e)
             {
                 Debug.LogError($"[ChestInventory] Ошибка сохранения: {e.Message}");
             }
-            DebugDumpState("SaveToDisk end");
+            // DebugDumpState("SaveToDisk end");
         }
 
 
@@ -131,7 +131,7 @@ namespace Assets.Scripts.InventorySystem
         public void Load()
         {
 
-            DebugDumpState("Load start");
+            // DebugDumpState("Load start");
 
             if (IsCorpseInventory()) return;
 
@@ -157,15 +157,15 @@ namespace Assets.Scripts.InventorySystem
                 string json = File.ReadAllText(path);
                 var serializable = JsonConvert.DeserializeObject<SerializableInventory>(json);
                 Data.FromSerializable(serializable, itemDb);
-                Data.NotifyChanged();   // чтобы NetworkList синхронизировался
+                // Data.NotifyChanged();   // чтобы NetworkList синхронизировался
                 Debug.Log($"[ChestInventory.Load] path: {path}");
             }
-            else
-            {
-                Debug.LogWarning($"[ChestInventory.Load] ФАЙЛ НЕ НАЙДЕН: {path}");
-            }
+            // else
+            // {
+            //     Debug.LogWarning($"[ChestInventory.Load] ФАЙЛ НЕ НАЙДЕН: {path}");
+            // }
 
-            DebugDumpState("Load end");
+            // DebugDumpState("Load end");
         }
 
         // === LOOTBOX: Загрузка из ScriptableObject ===
@@ -196,20 +196,18 @@ namespace Assets.Scripts.InventorySystem
                 Data.slots[i].currentDurability = effectiveDurability;
             }
 
-            Data.NotifyChanged();
-            Debug.Log($"[ChestInventory.LoadFromConfig] Загружен статический лутбокс '{name}' ({count} записей)", this);
+            // Data.NotifyChanged();
+            // Debug.Log($"[ChestInventory.LoadFromConfig] Загружен статический лутбокс '{name}' ({count} записей)", this);
         }
 
         /// <summary>
         /// Проверяет, принадлежит ли этот инвентарь трупу (или сумке).
-        /// Трупы и сумки не сохраняются в отдельные файлы:
-        /// их данные хранятся в corpse_{guid}.save.
         /// </summary>
         private bool IsCorpseInventory()
         {
             if (string.IsNullOrEmpty(saveKey)) return false;
-
-            return saveKey.StartsWith("Corpse_") ||
+            return saveKey == "PlayerCorpse" ||
+                   saveKey.StartsWith("Corpse_") ||
                    saveKey.StartsWith("PlayerCorpse_") ||
                    saveKey.StartsWith("CreatureCorpse_") ||
                    saveKey.StartsWith("TamingCorpse_") ||

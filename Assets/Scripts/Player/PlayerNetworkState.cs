@@ -1,4 +1,5 @@
 // Assets/Scripts/Player/PlayerNetworkState.cs
+using System;
 using Assets.Scripts.Player.Profile;
 using Unity.Collections;
 using Unity.Netcode;
@@ -67,7 +68,12 @@ namespace Assets.Scripts.Player
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
 
-        // === Инициализация ===
+
+        /// <summary>
+        /// Событие «сервер применил смерть» — только на сервере.
+        /// Подписывается PlayerSurvivalSystem, чтобы запустить OnPlayerDeathRoutine.
+        /// </summary>
+        public event Action OnServerDeathApplied;
 
         public override void OnNetworkSpawn()
         {
@@ -121,6 +127,16 @@ namespace Assets.Scripts.Player
         private void OnIsAliveChanged(bool previous, bool current)
         {
             // Позже — UI/nameplate. Сейчас — ничего (PlayerSurvivalSystem сам ловит смерть через Health = 0).
+            // На клиенте: пришла смерть с сервера → только UI/визуал.
+            // Труп уже создан сервером и реплицирован.
+            if (current) return;
+
+            // Только для локального игрока — чужой болванчик не должен показывать UI.
+            var localPc = PlayerController.LocalPlayer;
+            if (localPc == null || localPc.gameObject != gameObject) return;
+
+            var survival = GetComponent<PlayerSurvivalSystem>();
+            survival?.ApplyNetworkDeathToClient();
         }
 
         // === Сеттеры (только сервер) ===
@@ -135,11 +151,22 @@ namespace Assets.Scripts.Player
         public void SetHealth(float value)
         {
             if (!IsServer) return;
+            value = Mathf.Clamp(value, 0f, MaxHealth.Value);
             if (Mathf.Approximately(Health.Value, value)) return;
+
+            Debug.Log($"[PlayerNetworkState.SetHealth] {name}: {Health.Value} → {value}, IsAlive={IsAlive.Value}, OwnerClientId={OwnerClientId}");
+
+
             Health.Value = value;
-            // IsAlive синхронно с Health.
             bool alive = value > 0f;
-            if (IsAlive.Value != alive) IsAlive.Value = alive;
+            if (IsAlive.Value != alive)
+                IsAlive.Value = alive;
+
+            if (!alive)
+            {
+                Debug.Log($"[PlayerNetworkState.SetHealth] raising OnServerDeathApplied for {name}, subscribers={(OnServerDeathApplied != null ? OnServerDeathApplied.GetInvocationList().Length : 0)}");
+                OnServerDeathApplied?.Invoke();
+            }
         }
 
         public void SetMaxHealth(float value)
@@ -203,6 +230,40 @@ namespace Assets.Scripts.Player
             Level.Value = level;
             IsAlive.Value = health > 0f;
         }
+
+
+        /// <summary>
+        /// Клиент запрашивает урон. Сервер применяет и, если Health <= 0, инициирует смерть.
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        public void RequestDamageServerRpc(float damage, RpcParams rpcParams = default)
+        {
+            if (!IsServer || damage <= 0f) return;
+
+            var sender = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
+            if (sender == null || sender.gameObject != gameObject) return;
+            if (!IsAlive.Value) return;
+
+            SetHealth(Health.Value - damage);
+        }
+
+        /// <summary>
+        /// Клиент/хост-игрок принудительно запрашивает смерть (DieManually, кнопка «Die»).
+        /// Сервер авторитетно применяет смерть.
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        public void RequestManualDeathServerRpc(RpcParams rpcParams = default)
+        {
+            if (!IsServer) return;
+
+            var sender = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
+            if (sender == null || sender.gameObject != gameObject) return;
+            if (!IsAlive.Value) return;
+
+            SetHealth(0f);
+        }
+
+
 
         private static PlayerController FindPlayerByClientId(ulong clientId)
         {

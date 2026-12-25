@@ -470,6 +470,8 @@ namespace Assets.Scripts.Player
 
         private void HandleTargetInventory()
         {
+            PruneDeadTargets();
+
             if (!_isActive) return;
 
             if (_panelsUIController != null && _panelsUIController.IsInventoryOpened())
@@ -521,10 +523,13 @@ namespace Assets.Scripts.Player
 
         public void OnInteractFinished(IInteractable specificTarget = null)
         {
+            
             if (!_isActive) return;
 
             // IInteractable target = specificTarget ?? (_allTargets.Count > 0 ? _allTargets[0] : null);
             IInteractable target = specificTarget ?? PickPrimaryInteractTarget();
+
+            if (IsDeadTarget(target)) return;
 
             if (target == null)
             {
@@ -557,6 +562,8 @@ namespace Assets.Scripts.Player
         /// </summary>
         private IInteractable PickPrimaryInteractTarget()
         {
+            PruneDeadTargets();
+
             if (_allTargets.Count == 0) return null;
 
             // 1. Труп — всегда приоритет для E (тащить/отпустить).
@@ -592,12 +599,14 @@ namespace Assets.Scripts.Player
 
         public void OnOpenInventoryFinished(IInteractable specificTarget = null)
         {
+
             // Debug.Log($"[OnOpenInventoryFinished] isActive={_isActive}, target={specificTarget}, pending={_pendingInteractionTarget}, allTargets={_allTargets.Count}");
             // Только активный локальный игрок (не болванчик). Иначе AnimationEvent
             // от NetworkAnimator на сервере (болванчик клиента) откроет UI хоста.
             if (!_isActive) return;
 
             IInteractable target = specificTarget ?? _pendingInteractionTarget;
+            if (IsDeadTarget(target)) return;
             _pendingInteractionTarget = null;
 
             if (target == null && _allTargets.Count > 0)
@@ -651,6 +660,7 @@ namespace Assets.Scripts.Player
 
         private void OpenRadialMenuIfAvailable()
         {
+             PruneDeadTargets();
 
             if (_panelsUIController != null && _panelsUIController.IsPanelOpened())
                 return;
@@ -765,6 +775,7 @@ namespace Assets.Scripts.Player
 
         private void UpdateInteractionUI()
         {
+            PruneDeadTargets();
 
             if (_currentlyDraggingCorpse != null || (_playerController != null && _playerController.IsMounted))
             {
@@ -903,6 +914,8 @@ namespace Assets.Scripts.Player
 
         public void OnAttackInteractFinished()
         {
+            PruneDeadTargets();
+
             Item equipped = GetEquippedTool();
             if (equipped != null && equipped.isRanged) return;
 
@@ -1253,6 +1266,22 @@ namespace Assets.Scripts.Player
 
             _currentlyDraggingCorpse.StabilizeRagdoll(shouldStabilize);
 
+        }
+
+        private static bool IsDeadTarget(IInteractable target)
+        {
+            if (target == null) return true;
+            if (target is UnityEngine.Object obj && obj == null) return true;
+            return false;
+        }
+
+        private void PruneDeadTargets()
+        {
+            for (int i = _allTargets.Count - 1; i >= 0; i--)
+            {
+                if (IsDeadTarget(_allTargets[i]))
+                    _allTargets.RemoveAt(i);
+            }
         }
 
 #if UNITY_EDITOR

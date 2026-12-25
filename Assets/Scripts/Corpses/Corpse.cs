@@ -97,24 +97,21 @@ namespace Assets.Scripts.Corpses
 
             _creature = GetComponent<Creature>();
 
-            if (_creature != null && _creature.IsAlive())
-            {
-                enabled = false;
-            }
+
+            // труп из сейва / уже мёртвое существо
+            if (_creature != null)
+                enabled = _creature.IsDead();
 
             if (_creature != null)
             {
                 _dragRigidbody = _creature.CorpseDragRigidbody;
-                // _centerBone = _creature.CorpseCenterBone;
                 _interactionCollider = _creature.InteractionCollider;
-                // _interactionAnchor = _creature.CorpseInteractionAnchor;
                 _breakEffect = _creature.DamageEffect;
             }
             else
             {
                 if (dragRigidbody != null) _dragRigidbody = dragRigidbody;
                 if (interactionCollider != null) _interactionCollider = interactionCollider;
-                // if (interactionAnchor != null) _interactionAnchor = interactionAnchor;
                 if (breakEffect != null) _breakEffect = breakEffect;
             }
 
@@ -124,7 +121,6 @@ namespace Assets.Scripts.Corpses
             if (CorpseManager.Instance != null && !string.IsNullOrEmpty(InstanceId))
                 CorpseManager.Instance.UnregisterCorpse(InstanceId);
 
-
         }
 
         private void Start()
@@ -132,29 +128,6 @@ namespace Assets.Scripts.Corpses
             if (_despawnCoroutine != null) StopCoroutine(_despawnCoroutine);
             _despawnCoroutine = StartCoroutine(DespawnAfterTime());
         }
-
-        // private void LateUpdate()
-        // {
-        //     if (enabled && _interactionAnchor != null)
-        //     {
-        //         UpdateInteractionAnchorPosition();
-        //     }
-        // }
-
-        // private void UpdateInteractionAnchorPosition()
-        // {
-        //     if (_centerBone != null)
-        //     {
-        //         if (_interactionAnchor != null)
-        //         {
-        //             _interactionAnchor.position = _centerBone.position;
-        //         }
-        //         if (IsDragging)
-        //         {
-        //             transform.position = _centerBone.position;
-        //         }
-        //     }
-        // }
 
         public void InitializeCorpse()
         {
@@ -177,7 +150,7 @@ namespace Assets.Scripts.Corpses
         public bool ShouldDetachAfterInteract() => _isDepleted;
 
         /// <summary>
-        /// ДОБАВЛЕНО (Пункт 11b): передать трупу уже существующий инвентарь
+        /// передать трупу уже существующий инвентарь
         /// (например, инвентарь нокаутнутого/прирученного существа при смерти).
         /// </summary>
         public void SetInventory(ChestInventory inventory) => _inventory = inventory;
@@ -193,6 +166,24 @@ namespace Assets.Scripts.Corpses
 
             if (context.IsAttack)
             {
+                // Клиент: только визуал + RPC на сервер, без локального DistributeResources
+                bool isServer = Unity.Netcode.NetworkManager.Singleton == null
+                                || Unity.Netcode.NetworkManager.Singleton.IsServer;
+
+                if (!isServer)
+                {
+                    Vector3 hitPos = context.PlayerInteraction.GetTargetHitPosition();
+                    Vector3 hitNorm = context.PlayerInteraction.GetTargetHitNormal();
+                    PlayBreakEffect(hitPos, hitNorm, true);
+
+                    var netState = GetComponent<Assets.Scripts.Creatures.Components.CreatureNetworkState>();
+                    if (netState != null && netState.IsSpawned)
+                    {
+                        netState.RequestHarvestServerRpc(context.Tool, hitPos, hitNorm);
+                    }
+                    return;
+                }
+
                 HandleHarvest(context);
             }
             else
@@ -256,7 +247,6 @@ namespace Assets.Scripts.Corpses
 
         /// <summary>
         /// Создаёт или переиспользует инвентарь трупа.
-        /// ПРАВКА (Пункт 11b):
         /// 1) get-or-add вместо безусловного AddComponent — на префабе существа ChestInventory
         ///    может уже быть (оставлен от нокаута), иначе получали два компонента.
         /// 2) Если инвентарь уже есть — НЕ пересоздаём Data и НЕ меняем размер:
@@ -264,7 +254,6 @@ namespace Assets.Scripts.Corpses
         ///    Меняется только saveKey — чтобы IsCorpseInventory распознал префикс трупа.
         /// 3) Размер — из GameSettings (параметр invCapacity убран).
         /// </summary>
-        //удалить: public void CreateCorpseInventory(string corpseName, int invCapacity)
         public void CreateCorpseInventory(string corpseName)
         {
             // было: var chestInv = gameObject.AddComponent<ChestInventory>();
@@ -281,8 +270,12 @@ namespace Assets.Scripts.Corpses
             }
             else
             {
-                // Инвентарь перешёл от живого существа — Data и размер сохраняем как есть
+                // Инвентарь перешёл от живого существа (или уже был на префабе).
+                // Data и размер сохраняем, но нужно уведомить InventoryNetworkState,
+                // чтобы он подписался и синхронизировал Slots.
                 chestInv.saveKey = corpseKey;
+                if (chestInv.TryGetComponent<InventoryNetworkState>(out var netState))
+                    netState.OnInventoryReady();
             }
 
             _inventory = chestInv;
@@ -448,24 +441,137 @@ namespace Assets.Scripts.Corpses
         {
             if (amount <= 0 || item == null) return;
 
-            var player = GameObject.FindGameObjectWithTag("Player");
-            if (player == null) return;
-
-            var handler = player.GetComponent<PlayerItemHandler>();
-            if (handler != null)
-            {
-                handler.PickupItem(item, amount);
-                return;
-            }
-
+            // Приоритет — LocalPlayer (не болванчик)
             var localPlayer = PlayerController.LocalPlayer;
             if (localPlayer != null)
             {
+                var handler = localPlayer.GetComponent<PlayerItemHandler>();
+                if (handler != null)
+                {
+                    handler.PickupItem(item, amount);
+                    return;
+                }
                 var progress = localPlayer.GetComponent<PlayerProgress>();
                 if (progress != null)
                 {
                     progress.AddItemToPlayerInventory(item, amount);
+                    return;
                 }
+            }
+
+            // Fallback — по тегу (только если LocalPlayer == null)
+            var player = GameObject.FindGameObjectWithTag("Player");
+            if (player == null) return;
+            var fallbackHandler = player.GetComponent<PlayerItemHandler>();
+            if (fallbackHandler != null)
+                fallbackHandler.PickupItem(item, amount);
+        }
+
+        /// <summary>
+        /// Серверная часть harvest: вызывается из CreatureNetworkState.RequestHarvestServerRpc.
+        /// Увеличивает _harvestHits, распределяет ресурсы в инвентарь sender,
+        /// при исчерпании — OnHarvestComplete (сумка, деспавн).
+        /// </summary>
+        public void HandleHarvestServer(AttackAnimationType tool, PlayerController sender, Vector3 hitPos, Vector3 hitNorm)
+        {
+            if (_isDepleted) return;
+
+            bool isServer = Unity.Netcode.NetworkManager.Singleton == null
+                            || Unity.Netcode.NetworkManager.Singleton.IsServer;
+            if (!isServer) return;
+
+            PlayBreakEffect(hitPos, hitNorm, true);
+
+            if (_harvestHits >= maxHarvestHits) return;
+            _harvestHits++;
+
+            Debug.Log($"[Corpse.HandleHarvestServer] tool={tool}, _harvestHits={_harvestHits}/{maxHarvestHits}, harvestDrops={(harvestDrops?.Length ?? 0)}, remaining={(_remainingAmounts?.Length ?? 0)}");
+
+            DistributeResourcesServer(tool, sender, hitPos);
+        }
+
+        private void DistributeResourcesServer(AttackAnimationType tool, PlayerController sender, Vector3 hitPos)
+        {
+            if (harvestDrops == null || harvestDrops.Length == 0)
+            {
+                Debug.LogWarning("[Corpse.DistributeResourcesServer] harvestDrops == null или пуст");
+                return;
+            }
+
+            if (_remainingAmounts == null || _remainingAmounts.Length != harvestDrops.Length)
+            {
+                InitializeCorpse();
+                if (_remainingAmounts == null || _remainingAmounts.Length != harvestDrops.Length)
+                {
+                    Debug.LogError("[Corpse.DistributeResourcesServer] _remainingAmounts не инициализирован");
+                    return;
+                }
+            }
+
+            for (int i = 0; i < harvestDrops.Length; i++)
+            {
+                if (harvestDrops[i].item == null || _remainingAmounts[i] <= 0) continue;
+
+                int remaining = _remainingAmounts[i];
+                int actionsLeft = maxHarvestHits - _harvestHits + 1;
+
+                int avg = Mathf.Max(1, Mathf.CeilToInt((float)remaining / actionsLeft));
+                int maxPossibleNow = Mathf.Min(remaining, (int)(avg * 1.5f));
+                int minPossibleNow = Mathf.Min(1, remaining);
+
+                int give = Random.Range(minPossibleNow, maxPossibleNow + 1);
+                if (give > remaining) give = remaining;
+
+                if (give > 0)
+                {
+                    _remainingAmounts[i] -= give;
+                    GiveResourceServer(harvestDrops[i].item, give, sender);
+                }
+            }
+
+            bool allDepleted = true;
+            foreach (int amount in _remainingAmounts)
+            {
+                if (amount > 0) { allDepleted = false; break; }
+            }
+
+            if (allDepleted || _harvestHits >= maxHarvestHits)
+            {
+                OnHarvestComplete();
+            }
+        }
+
+        private void GiveResourceServer(Item item, int amount, PlayerController sender)
+        {
+            if (amount <= 0 || item == null)
+            {
+                Debug.LogWarning("[Corpse.GiveResourceServer] item == null или amount <= 0");
+                return;
+            }
+
+            if (sender == null)
+            {
+                Debug.LogWarning("[Corpse.GiveResourceServer] sender == null");
+                return;
+            }
+
+            var progress = sender.GetComponent<PlayerProgress>();
+            if (progress == null)
+            {
+                Debug.LogWarning("[Corpse.GiveResourceServer] PlayerProgress не найден на sender");
+                return;
+            }
+
+            Debug.Log($"[Corpse.GiveResourceServer] item={item.itemName}, amount={amount}, sender={sender.PlayerId}");
+
+            progress.AddItemToPlayerInventory(item, amount);
+
+            // Уведомление на клиенте-владельце (через его PlayerInventoryNetworkState)
+            var invNetState = sender.GetComponent<PlayerInventoryNetworkState>();
+            if (invNetState != null && invNetState.IsSpawned)
+            {
+                invNetState.ShowPickupNotificationClientRpc(
+                    new Unity.Collections.FixedString64Bytes(item.Id), amount);
             }
         }
 
@@ -494,6 +600,8 @@ namespace Assets.Scripts.Corpses
 
             bool isServer = Unity.Netcode.NetworkManager.Singleton == null
                             || Unity.Netcode.NetworkManager.Singleton.IsServer;
+
+            Debug.Log($"[Corpse.OnHarvestComplete] isServer={isServer}, hasLoot={HasLootInInventory()}, _harvestHits={_harvestHits}, max={maxHarvestHits}");
 
             // 1. Визуал — на всех машинах (клиент и сервер)
             _isDepleted = true;
@@ -568,20 +676,12 @@ namespace Assets.Scripts.Corpses
                     }
                 }
             }
-            // else
-            // {
-            //     Debug.LogError("[Corpse.CreateLootBag] _inventory или Data равны null!");
-            // }
-
-            // Debug.Log($"[Corpse.CreateLootBag] Итого собрано предметов для переноса: {items.Count}");
 
             if (items.Count == 0)
             {
-                // Debug.LogWarning("[Corpse.CreateLootBag] Список пуст, сумка не будет создана.");
                 return;
             }
 
-            // ПРАВКА (Пункт 11b-6): используем единую точку создания сумки.
             string instanceId = LootBagManager.Instance?.CreateLootBagFromItems(
                 items,
                 transform.position,
@@ -651,12 +751,6 @@ namespace Assets.Scripts.Corpses
             if (grabPoint == null) grabPoint = player.transform;
 
             _dragGrabPoint = grabPoint;
-
-            // Rigidbody playerRb = grabPoint.GetComponent<Rigidbody>();
-            // if (playerRb == null)
-            // {
-            //     playerRb = player.GetComponent<Rigidbody>();
-            // }
 
             if (_interactionCollider != null) _interactionCollider.enabled = false;
         }
@@ -826,12 +920,6 @@ namespace Assets.Scripts.Corpses
         private void OnDestroy()
         {
             // Если этот труп был открыт — закрываем UI
-            // ПРАВКА (Пункт 11b): CloseForDestroyedSource вместо Close()
-            //удалить: if (ChestUIManager.Instance != null
-            //удалить:     && ReferenceEquals(ChestUIManager.Instance.CurrentSource, this))
-            //удалить: {
-            //удалить:     ChestUIManager.Instance.Close();
-            //удалить: }
             ChestUIManager.Instance?.CloseForDestroyedSource(this);
 
             // Только чистим in-memory регистрацию, файл НЕ удаляем.

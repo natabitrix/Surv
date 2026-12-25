@@ -506,9 +506,8 @@ namespace Assets.Scripts.InventorySystem
 
         public void NotifyChanged()
         {
-            Debug.Log($"[InventoryData.NotifyChanged] handlers={OnInventoryChanged?.GetInvocationList()?.Length ?? 0}");
+            // Debug.Log($"[InventoryData.NotifyChanged] handlers={OnInventoryChanged?.GetInvocationList()?.Length ?? 0}");
             OnInventoryChanged?.Invoke();
-
         }
     }
 

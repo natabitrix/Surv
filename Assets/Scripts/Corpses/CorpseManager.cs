@@ -82,6 +82,8 @@ namespace Assets.Scripts.Corpses
 
         public IEnumerator LoadAllCorpsesAsync()
         {
+            if (NetRole.IsPureClient) yield break;
+
             if (!Directory.Exists(_saveDirectory)) yield break;
 
             string[] files = Directory.GetFiles(_saveDirectory, "corpse_*.save");
@@ -150,6 +152,8 @@ namespace Assets.Scripts.Corpses
             }
 
             string corpseType = string.IsNullOrEmpty(creatureId) ? "PlayerCorpse" : "CreatureCorpse";
+
+            Debug.Log($"RegisterCorpse: {corpseType}");
             string instanceId = Guid.NewGuid().ToString();
             corpse.InstanceId = instanceId;
             corpse.OwnerPlayerId = ownerPlayerId;
@@ -201,6 +205,7 @@ namespace Assets.Scripts.Corpses
             }
 
             corpse.SaveHarvestData(saveData);
+            corpseGO.name = CorpseFileName(saveData);
             SaveToDisk(saveData);
 
             _loadedCorpses[instanceId] = corpseGO;
@@ -258,6 +263,16 @@ namespace Assets.Scripts.Corpses
         private string GetSavePath(string instanceId)
             => Path.Combine(_saveDirectory, $"corpse_{instanceId}.save");
 
+        // TODO for .save files
+        private string CorpseFileName(CorpseSaveData data)
+        {
+            string corpseId = "";
+            if (data.creatureId != null) corpseId = data.creatureId;
+            else if (data.ownerPlayerId != null) corpseId = data.ownerPlayerId;
+            return $"{data.corpseType}_{corpseId.Substring(0, 6)}_{data.instanceId}";
+        }
+
+
         // ==========================================
         // === ЗАГРУЗКА С ДИСКА ===
         // ==========================================
@@ -283,7 +298,8 @@ namespace Assets.Scripts.Corpses
             Quaternion rotation = new Quaternion(data.rotX, data.rotY, data.rotZ, data.rotW);
 
             GameObject corpseGO = Instantiate(prefab, position, rotation);
-            corpseGO.name = $"{data.creatureId}_corpse_{data.instanceId.Substring(0, 6)}";
+
+            corpseGO.name = CorpseFileName(data);
 
             // Отключаем живые компоненты для существ
             if (data.corpseType == "CreatureCorpse")
@@ -318,9 +334,6 @@ namespace Assets.Scripts.Corpses
             corpse.LoadHarvestData(data);
 
             // Создаём инвентарь (размер из сохранения)
-            // ПРАВКА (Пункт 11b): fallback из GameSettings вместо хардкода 100
-            //удалить: int inventorySize = data.inventoryData?.slots?.Length ?? 100;
-
             corpse.CreateCorpseInventory(
                 data.corpseType  // ← "PlayerCorpse" или "CreatureCorpse"
             );
@@ -340,18 +353,34 @@ namespace Assets.Scripts.Corpses
             _loadedCorpses[data.instanceId] = corpseGO;
 
             // === СЕТЕВОЙ СПАВН ===
+            // Для сетевого трупа: выставить IsDead = true до Spawn, чтобы клиент
+            // получил IsDead == true в OnNetworkSpawn и применил ApplyDeathVisuals.
             if (NetRole.IsMultiplayer && NetRole.IsServer)
             {
+                var creature = corpseGO.GetComponent<Creature>();
+                var netState = corpseGO.GetComponent<CreatureNetworkState>();
+                if (creature != null)
+                {
+                    creature.SetDead();   // локальный флаг _isDead = true (до Spawn)
+                }
+
                 var netObj = corpseGO.GetComponent<NetworkObject>();
                 if (netObj != null)
                 {
-                    netObj.Spawn();   // <-- запускает OnNetworkSpawn на сервере и реплику на клиентах
+                    netObj.Spawn();   // OnNetworkSpawn → _creature инициализирован, IsServer == true
+
+                    // Теперь NetworkVariable можно писать (NetworkBehaviour привязана)
+                    if (netState != null)
+                    {
+                        netState.InitializeFromCreature();   // IsDead.Value = _creature.IsDead() = true → OnIsDeadChanged → ApplyDeathVisuals (клиент)
+                    }
                 }
                 else
                 {
                     Debug.LogWarning($"[CorpseManager] На префабе '{corpseGO}' нет NetworkObject — тело не будет реплицироваться.");
                 }
             }
+
         }
 
         /// <summary>
@@ -371,6 +400,7 @@ namespace Assets.Scripts.Corpses
             {
                 creature.enabled = false;
                 creature.Health = 0f; // для HealthMaterialBlender
+                creature.SetDead(); // для CreatureNetworkState 
             }
 
             if (corpseGO.TryGetComponent<CreatureCombat>(out var cc)) Destroy(cc);

@@ -223,6 +223,14 @@ namespace Assets.Scripts.Player
         private void RunDummyInitialization(ulong ownerClientId)
         {
             _progress.AssignIdentity($"remote_{ownerClientId}", isDummy: true);
+
+            // === ДОБАВИТЬ: привязка ссылок для dummy ===
+            // Иначе _progress._playerController == null, и OnPlayerDeathRoutine
+            // (вызываемая на сервере при смерти клиента) упадёт на pc == null.
+            _controller.BindSystems(_progress, _survival, _inventory);
+            _progress.BindSystems(_controller, _inventory);
+            // ===========================================
+
             _controller.EnableInput(false);
             if (_camera != null) _camera.Deactivate();
             if (_inventory != null) _inventory.Deactivate();

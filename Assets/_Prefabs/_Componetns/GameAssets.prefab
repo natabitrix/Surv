@@ -58,7 +58,7 @@ MonoBehaviour:
   _creatureDatabase: {fileID: 11400000, guid: 475c5b1ef39d77d43ab9f3523b647009, type: 2}
   _creatureGlobalConfig: {fileID: 11400000, guid: b0e47cb0a5dbec741bca6d8c5dd27c9e, type: 2}
   _playerCorpsePrefab: {fileID: 7881994360618582535, guid: 5b8c8f421cdca80479a335e16589a204, type: 3}
-  _lootBagPrefab: {fileID: 4309089054926544229, guid: 27ea0d0c5535c3d47a83045f2d6eeb8a, type: 3}
+  _lootBagPrefab: {fileID: 726454279668776031, guid: 27ea0d0c5535c3d47a83045f2d6eeb8a, type: 3}
   _notificationSoundConfig: {fileID: 11400000, guid: e5743533e1ad60f4da32f36a3e201872, type: 2}
   _radialMenuGlobalConfig: {fileID: 11400000, guid: 059778584d987064dbc27052d945270f, type: 2}
 --- !u!1001 &586214160830932678

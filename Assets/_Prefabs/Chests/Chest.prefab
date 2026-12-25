@@ -213,7 +213,6 @@ GameObject:
   m_Component:
   - component: {fileID: 4782308980977934963}
   - component: {fileID: 4978091255059812648}
-  - component: {fileID: 2221816428917643974}
   - component: {fileID: 2799537406778249442}
   - component: {fileID: 3624853936421146307}
   - component: {fileID: 4763688718065362311}
@@ -266,27 +265,6 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.48, y: 1, z: 1.1}
   m_Center: {x: 0, y: 0.31, z: 0}
---- !u!65 &2221816428917643974
-BoxCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5550448910820257315}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 0
-  m_ProvidesContacts: 0
-  m_Enabled: 0
-  serializedVersion: 3
-  m_Size: {x: 1.14, y: 0.82, z: 0.92}
-  m_Center: {x: 0, y: 0.22, z: 0}
 --- !u!114 &2799537406778249442
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -328,7 +306,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 2954123911
+  GlobalObjectIdHash: 1707196073
   InScenePlacedSourceGlobalObjectIdHash: 2773563517
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0

@@ -9,6 +9,7 @@ using Assets.Scripts.Items;
 using System.Collections;
 using Assets.Scripts.UI;
 using Assets.Scripts.Player.Profile;
+using Unity.Netcode;
 
 namespace Assets.Scripts.Loot
 {
@@ -134,6 +135,23 @@ namespace Assets.Scripts.Loot
             // Регистрируем в системе сохранения
             string instanceId = RegisterLootBag(bagGO, ownerPlayerId);
 
+            // === СЕТЕВОЙ SPAWN ===
+            // Должен быть ПОСЛЕ заполнения инвентаря и ChestInventory.Initialize,
+            // чтобы OnNetworkSpawn → TryBindServer → BindToInventoryData → SyncInventoryToNetworkList
+            // увидел уже заполненный Data.
+            if (NetRole.IsMultiplayer && NetRole.IsServer)
+            {
+                var netObj = bagGO.GetComponent<NetworkObject>();
+                if (netObj != null)
+                {
+                    netObj.Spawn();
+                }
+                else
+                {
+                    Debug.LogWarning($"[LootBagManager] На префабе сумки нет NetworkObject — клиент не увидит сумку!");
+                }
+            }
+
             Debug.Log($"[LootBagManager] Сумка с {items.Count} типами предметов создана: {instanceId}");
 
             return instanceId;
@@ -146,9 +164,9 @@ namespace Assets.Scripts.Loot
         /// <summary>
         /// Регистрирует новую сумку и сохраняет её на диск.
         /// </summary>
-        public string RegisterLootBag(GameObject lootBagGO, string ownerPlayerId = "world")
+        public string RegisterLootBag(GameObject bagGO, string ownerPlayerId = "world")
         {
-            var lootBag = lootBagGO.GetComponent<LootBag>();
+            var lootBag = bagGO.GetComponent<LootBag>();
             if (lootBag == null)
             {
                 Debug.LogError("[LootBagManager] GameObject не имеет компонента LootBag!");
@@ -167,13 +185,13 @@ namespace Assets.Scripts.Loot
                 instanceId = instanceId,
                 ownerPlayerId = ownerPlayerId,
 
-                posX = lootBagGO.transform.position.x,
-                posY = lootBagGO.transform.position.y,
-                posZ = lootBagGO.transform.position.z,
-                rotX = lootBagGO.transform.rotation.x,
-                rotY = lootBagGO.transform.rotation.y,
-                rotZ = lootBagGO.transform.rotation.z,
-                rotW = lootBagGO.transform.rotation.w,
+                posX = bagGO.transform.position.x,
+                posY = bagGO.transform.position.y,
+                posZ = bagGO.transform.position.z,
+                rotX = bagGO.transform.rotation.x,
+                rotY = bagGO.transform.rotation.y,
+                rotZ = bagGO.transform.rotation.z,
+                rotW = bagGO.transform.rotation.w,
 
                 // creationTimeUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 savedAtTime = GameTime.Now,
@@ -191,7 +209,7 @@ namespace Assets.Scripts.Loot
             }
 
             SaveToDisk(saveData);
-            _loadedLootBags[instanceId] = lootBagGO;
+            _loadedLootBags[instanceId] = bagGO;
 
             // Debug.Log($"[LootBagManager] Сумка зарегистрирована: {instanceId} (owner: {ownerPlayerId})");
             return instanceId;
@@ -238,7 +256,7 @@ namespace Assets.Scripts.Loot
         }
 
         private string GetSavePath(string instanceId)
-            => Path.Combine(_saveDirectory, $"taming_{instanceId}.save");
+            => Path.Combine(_saveDirectory, $"lootbag_{instanceId}.save");
 
 
         // ==========================================
@@ -303,14 +321,14 @@ namespace Assets.Scripts.Loot
             Vector3 position = new Vector3(data.posX, data.posY, data.posZ);
             Quaternion rotation = new Quaternion(data.rotX, data.rotY, data.rotZ, data.rotW);
 
-            GameObject lootBagGO = Instantiate(_lootBagPrefab, position, rotation);
-            lootBagGO.name = $"LootBag_{data.instanceId.Substring(0, 8)}";
+            GameObject bagGO = Instantiate(_lootBagPrefab, position, rotation);
+            bagGO.name = $"LootBag_{data.instanceId.Substring(0, 8)}";
 
-            var lootBag = lootBagGO.GetComponent<LootBag>();
+            var lootBag = bagGO.GetComponent<LootBag>();
             if (lootBag == null)
             {
                 Debug.LogError("[LootBagManager] Префаб сумки не имеет компонента LootBag!");
-                Destroy(lootBagGO);
+                Destroy(bagGO);
                 return;
             }
 
@@ -326,8 +344,8 @@ namespace Assets.Scripts.Loot
                 return;
             }
 
-            var chestInv = lootBagGO.GetComponent<ChestInventory>();
-            if (chestInv == null) chestInv = lootBagGO.AddComponent<ChestInventory>();
+            var chestInv = bagGO.GetComponent<ChestInventory>();
+            if (chestInv == null) chestInv = bagGO.AddComponent<ChestInventory>();
             chestInv.Initialize(inventorySize, data.inventorySaveKey);
 
             // Загружаем данные инвентаря
@@ -350,7 +368,20 @@ namespace Assets.Scripts.Loot
 
             lootBag.SetRemainingTime(remainingTime);
 
-            _loadedLootBags[data.instanceId] = lootBagGO;
+            _loadedLootBags[data.instanceId] = bagGO;
+
+
+            // Сетевой spawn
+            if (NetRole.IsMultiplayer && NetRole.IsServer)
+            {
+                var netObj = bagGO.GetComponent<NetworkObject>();
+                if (netObj != null)
+                {
+                    netObj.Spawn();
+                }
+            }
+
+
 
             // Debug.Log($"[LootBagManager] Сумка восстановлена: {data.instanceId}");
         }

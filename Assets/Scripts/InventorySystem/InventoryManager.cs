@@ -382,25 +382,59 @@ namespace Assets.Scripts.InventorySystem
             ItemType itemType = itemToDrop.itemType;
 
             // === СЕТЕВОЙ ПУТЬ: выброс через RPC ===
+            // if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            // {
+            //     var invNetState = Progress.GetComponent<PlayerInventoryNetworkState>();
+            //     if (invNetState != null && invNetState.IsSpawned)
+            //     {
+            //         // Оптимистично: удаляем локально
+            //         sourceData.RemoveItemFromSlot(localSlotIndex);
+            //         sourceData.NotifyChanged();
+
+            //         // Шлём RPC
+            //         invNetState.RequestRemoveItemServerRpc(owner, localSlotIndex, countToDrop);
+
+            //         // === СОХРАНЯЕМ ЛОКАЛЬНО ===
+            //         Progress.Save("InventoryManager.DropItemFromSlot.Network");
+
+            //         // Создаём сумку локально (визуал)
+            //         var itemsToDropNet = new List<(Item item, int count, float durability)>
+            //         {
+            //             (itemToDrop, countToDrop, durabilityToDrop)
+            //         };
+
+            //         Vector3 dropPosNet = Vector3.zero;
+            //         var pcNet = Progress.playerController;
+            //         if (pcNet != null)
+            //         {
+            //             dropPosNet = pcNet.transform.position + pcNet.transform.forward * 2f + pcNet.transform.up * 0.5f;
+            //             if (Physics.Raycast(dropPosNet + Vector3.up * 5f, Vector3.down, out RaycastHit hitNet, 10f))
+            //                 dropPosNet = hitNet.point + Vector3.up * 0.1f;
+            //         }
+
+            //         LootBagManager.Instance?.CreateLootBagFromItems(itemsToDropNet, dropPosNet, Progress.PlayerId);
+
+            //         // Снимаем экипировку
+            //         if ((itemType == ItemType.Tool || itemType == ItemType.Weapon) &&
+            //             Equipment != null && Equipment.IsEquipped && Equipment.GetCurrentItem() == itemToDrop)
+            //         {
+            //             Equipment.Unequip();
+            //         }
+
+            //         if (fromHotbar) InventoryEventsHub.Instance?.Notify(InventoryChangeKind.HotbarInventory);
+            //         else InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
+
+            //         NotificationManager.Instance?.Show($"Выброшено: {itemToDrop.itemName} x{countToDrop} в сумку", itemToDrop.icon);
+            //         return;
+            //     }
+            // }
+
             if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
             {
                 var invNetState = Progress.GetComponent<PlayerInventoryNetworkState>();
                 if (invNetState != null && invNetState.IsSpawned)
                 {
-                    // Оптимистично: удаляем локально
-                    sourceData.RemoveItemFromSlot(localSlotIndex);
-                    sourceData.NotifyChanged();
-
-                    // Шлём RPC
-                    invNetState.RequestRemoveItemServerRpc(owner, localSlotIndex, countToDrop);
-                    // === СОХРАНЯЕМ ЛОКАЛЬНО ===
-                    Progress.Save("InventoryManager.DropItemFromSlot.Network");
-
-                    // Создаём сумку локально (визуал)
-                    var itemsToDropNet = new List<(Item item, int count, float durability)>
-                {
-                    (itemToDrop, countToDrop, durabilityToDrop)
-                };
+                    // Вычисляем позицию
                     Vector3 dropPosNet = Vector3.zero;
                     var pcNet = Progress.playerController;
                     if (pcNet != null)
@@ -409,7 +443,13 @@ namespace Assets.Scripts.InventorySystem
                         if (Physics.Raycast(dropPosNet + Vector3.up * 5f, Vector3.down, out RaycastHit hitNet, 10f))
                             dropPosNet = hitNet.point + Vector3.up * 0.1f;
                     }
-                    LootBagManager.Instance?.CreateLootBagFromItems(itemsToDropNet, dropPosNet, Progress.PlayerId);
+
+                    // Оптимистично удаляем локально
+                    sourceData.RemoveItemFromSlot(localSlotIndex);
+                    sourceData.NotifyChanged();
+
+                    // RPC: сервер создаст сумку и удалит из болванчика
+                    invNetState.RequestDropSlotToBagServerRpc(owner, localSlotIndex, countToDrop, dropPosNet);
 
                     // Снимаем экипировку
                     if ((itemType == ItemType.Tool || itemType == ItemType.Weapon) &&
@@ -533,6 +573,29 @@ namespace Assets.Scripts.InventorySystem
                 return;
             }
 
+            if (ChestUIManager.Instance.CurrentSource is LootBag lootBag)
+            {
+                // Выбросить всё из сумки = удалить предметы (сумка опустеет и исчезнет)
+                // Не создаём новую сумку.
+                if (NetRole.IsPureClient)
+                {
+                    // Клиент: RPC на сервер
+                    var invNetState = Progress.GetComponent<PlayerInventoryNetworkState>();
+                    if (invNetState != null && invNetState.IsSpawned)
+                    {
+                        invNetState.RequestClearContainerServerRpc(
+                            new NetworkObjectReference(lootBag.GetComponent<NetworkObject>()));
+                        return;
+                    }
+                }
+                else
+                {
+                    // Хост/сервер: очистить локально
+                    ClearInventoryData(chestUI.Data);
+                    return;
+                }
+            }
+
             DropAllItemsToBag(
                 sourceData: chestUI.Data,
                 ownerPlayerId: Progress.PlayerId,
@@ -635,6 +698,46 @@ namespace Assets.Scripts.InventorySystem
             else if (ReferenceEquals(sourceData, Progress.mainInventoryData))
                 InventoryEventsHub.Instance?.Notify(InventoryChangeKind.MainInventory);
 
+
+            // === СЕТЕВОЙ ПУТЬ (клиент, свой инвентарь) ===
+            if (NetRole.IsPureClient)
+            {
+                var invNetState = Progress.GetComponent<PlayerInventoryNetworkState>();
+                if (invNetState != null && invNetState.IsSpawned)
+                {
+                    SlotOwner owner = ReferenceEquals(sourceData, Progress.hotbarInventoryData)
+                        ? SlotOwner.Hotbar
+                        : SlotOwner.Inventory;
+
+                    // Вычисляем позицию
+                    Vector3 dropPosNet = PlayerController.transform.position
+                                       + PlayerController.transform.forward * 2f
+                                       + PlayerController.transform.up * 0.5f;
+                    if (Physics.Raycast(dropPosNet + Vector3.up * 5f, Vector3.down, out RaycastHit hitNet, 10f))
+                        dropPosNet = hitNet.point + Vector3.up * 0.1f;
+
+                    // Оптимистично очистить локально
+                    for (int i = 0; i < sourceData.slots.Count; i++)
+                    {
+                        var slot = sourceData.slots[i];
+                        if (slot?.IsEmpty == false)
+                        {
+                            slot.item = null;
+                            slot.count = 0;
+                            slot.currentDurability = -1f;
+                        }
+                    }
+                    sourceData.NotifyChanged();
+
+                    // RPC
+                    invNetState.RequestDropAllToBagServerRpc(owner, dropPosNet);
+                    InventoryEventsHub.Instance?.Notify(owner == SlotOwner.Hotbar
+                        ? InventoryChangeKind.HotbarInventory
+                        : InventoryChangeKind.MainInventory);
+                    return;
+                }
+            }
+
             NotificationManager.Instance?.Show($"Выброшено в сумку: {itemsToDrop.Count} стаков", null);
         }
 
@@ -684,6 +787,9 @@ namespace Assets.Scripts.InventorySystem
             {
                 var invNetState = progress.GetComponent<PlayerInventoryNetworkState>();
                 var otherInvNetState = chestUI.CurrentChest?.GetComponent<InventoryNetworkState>();
+
+                Debug.Log($"[MoveAllToChest] invNetState={(invNetState != null)}, IsSpawned={invNetState?.IsSpawned}, CurrentChest={(chestUI.CurrentChest != null)}, otherInvNetState={(otherInvNetState != null)}");
+
                 if (invNetState != null && invNetState.IsSpawned && otherInvNetState != null)
                 {
                     bool anyMoved = false;
@@ -692,20 +798,24 @@ namespace Assets.Scripts.InventorySystem
                         var slot = playerData.slots[i];
                         if (slot.IsEmpty || slot.item == null || slot.count <= 0) continue;
 
-                        // Оптимистично: удаляем из своего инвентаря
+                        // 1. СОХРАНИТЬ до удаления
+                        Item item = slot.item;
+                        int count = slot.count;
+                        float durability = slot.currentDurability;
+
+                        // 2. Оптимистично удалить локально
                         playerData.RemoveItemFromSlot(i);
                         playerData.NotifyChanged();
 
-                        // RPC: удалить из своего
-                        invNetState.RequestRemoveItemServerRpc(SlotOwner.Inventory, i, slot.count);
+                        // 3. RPC — с СОХРАНЁННЫМИ значениями
+                        invNetState.RequestRemoveItemServerRpc(SlotOwner.Inventory, i, count);
 
-                        // RPC: добавить в чужой
                         otherInvNetState.RequestInventoryActionServerRpc(
                             (int)InventoryAction.AddItem, -1, -1,
-                            slot.item.Id, slot.count);
+                            item.Id, count);
 
                         NotificationManager.Instance?.Show(
-                            $"Перемещено: {slot.item.itemName} x{slot.count}", slot.item.icon);
+                            $"Перемещено: {item.itemName} x{count}", item.icon);
                         anyMoved = true;
                     }
 
@@ -726,25 +836,7 @@ namespace Assets.Scripts.InventorySystem
                     kvp.Key.icon
                 );
             }
-        }
 
-        public void MoveAllToPlayer_OLD()
-        {
-            var chestUI = ChestUI.Instance;
-            if (chestUI == null || !ChestUIManager.Instance.IsOpened)
-            {
-                Debug.LogError("Нет открытого сундука!");
-                return;
-            }
-
-            var movedItems = chestUI.MoveAllToPlayer();
-            foreach (var kvp in movedItems)
-            {
-                NotificationManager.Instance?.Show(
-                    $"Добавлено: {kvp.Key.itemName} x{kvp.Value}",
-                    kvp.Key.icon
-                );
-            }
         }
 
         public void MoveAllToPlayer()
@@ -785,7 +877,7 @@ namespace Assets.Scripts.InventorySystem
                 if (invNetState != null && invNetState.IsSpawned && containerNetObj != null)
                 {
                     invNetState.RequestMoveAllFromContainerServerRpc(new NetworkObjectReference(containerNetObj));
-                    NotificationManager.Instance?.Show("Забираю всё из контейнера...", null);
+                    // NotificationManager.Instance?.Show("Забираю всё из контейнера...", null);
                     return;
                 }
             }
@@ -910,6 +1002,19 @@ namespace Assets.Scripts.InventorySystem
             {
                 NotificationManager.Instance.Show("Недостаточно ресурсов для ремонта!", null);
             }
+        }
+
+        private void ClearInventoryData(InventoryData data)
+        {
+            if (data?.slots == null) return;
+            for (int i = 0; i < data.slots.Count; i++)
+            {
+                var slot = data.slots[i];
+                slot.item = null;
+                slot.count = 0;
+                slot.currentDurability = -1f;
+            }
+            data.NotifyChanged();
         }
 
         /// <summary>

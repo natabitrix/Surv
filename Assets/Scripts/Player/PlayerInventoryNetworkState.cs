@@ -5,6 +5,8 @@ using Assets.Scripts.Creatures;
 using Assets.Scripts.Creatures.Taming;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Items;
+using Assets.Scripts.Loot;
+using Assets.Scripts.UI.Notifications;
 using Newtonsoft.Json;
 using Unity.Collections;
 using Unity.Netcode;
@@ -55,6 +57,23 @@ namespace Assets.Scripts.Player
             SlotOwner.Hotbar,
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
+
+        // Структура для передачи результата
+        public struct MovedItemInfo : INetworkSerializable, System.IEquatable<MovedItemInfo>
+        {
+            public FixedString64Bytes ItemId;
+            public int Count;
+
+            public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+            {
+                serializer.SerializeValue(ref ItemId);
+                serializer.SerializeValue(ref Count);
+            }
+
+            public bool Equals(MovedItemInfo other) => ItemId.Equals(other.ItemId) && Count == other.Count;
+            public override bool Equals(object obj) => obj is MovedItemInfo other && Equals(other);
+            public override int GetHashCode() => System.HashCode.Combine(ItemId.GetHashCode(), Count);
+        }
 
         // === Локальные ссылки ===
         private PlayerProgress _progress;
@@ -183,6 +202,10 @@ namespace Assets.Scripts.Player
             }
 
             data.NotifyChanged();
+
+            // === УВЕДОМИТЬ UI ===
+            bool isHotbar = ReferenceEquals(data, _progress?.hotbarInventoryData);
+            InventoryEventsHub.Instance?.Notify(isHotbar ? InventoryChangeKind.HotbarInventory : InventoryChangeKind.MainInventory);
         }
 
         // ==========================================
@@ -263,15 +286,12 @@ namespace Assets.Scripts.Player
         {
             if (!IsServer) return;
 
-            // Проверка владельца
             var sender = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
             if (sender == null || sender.gameObject != gameObject) return;
 
-            // Применяем main
             MainSlots.Clear();
             foreach (var s in mainSlots) MainSlots.Add(s);
 
-            // Применяем hotbar
             HotbarSlots.Clear();
             foreach (var s in hotbarSlots) HotbarSlots.Add(s);
 
@@ -279,18 +299,40 @@ namespace Assets.Scripts.Player
             EquippedSlotIndex.Value = equippedIndex;
             EquippedSlotOwner.Value = equippedOwner;
 
-            // Также применяем в локальный InventoryData сервера (для хоста/сохранения)
             if (_progress != null)
             {
-                if (_progress.mainInventoryData == null)
+                // 1. Отписаться от старых InventoryData (если они есть)
+                UnsubscribeFromLocalChanges();
+
+                // 2. Пересоздать / очистить с правильным размером
+                if (_progress.mainInventoryData == null
+                    || _progress.mainInventoryData.slots == null
+                    || _progress.mainInventoryData.slots.Count != PlayerProgress.INVENTORY_SIZE)
+                {
                     _progress.mainInventoryData = new InventoryData(PlayerProgress.INVENTORY_SIZE);
-                if (_progress.hotbarInventoryData == null)
+                }
+
+                if (_progress.hotbarInventoryData == null
+                    || _progress.hotbarInventoryData.slots == null
+                    || _progress.hotbarInventoryData.slots.Count != 10)
+                {
                     _progress.hotbarInventoryData = new InventoryData(10);
+                }
+
+                // 3. Подписаться на новые
+                SubscribeToLocalChanges();
+
+                // 4. Применить данные клиента
                 ApplyNetworkListToDataLocal(MainSlots, _progress.mainInventoryData);
                 ApplyNetworkListToDataLocal(HotbarSlots, _progress.hotbarInventoryData);
+
+                // 5. Синхронизировать NetworkList с mainInventoryData (данными клиента)
+                // ApplyNetworkListToDataLocal не вызывает NotifyChanged, поэтому явно.
+                SyncMainToNetwork();
+                SyncHotbarToNetwork();
             }
 
-            Debug.Log($"[PlayerInvNetState] Initial inventory received from {sender.PlayerId}");
+            // Debug.Log($"[PlayerInvNetState] Initial inventory received from {sender.PlayerId}");
         }
 
         // ==========================================
@@ -464,54 +506,28 @@ namespace Assets.Scripts.Player
         /// </summary>
         [Rpc(SendTo.Server)]
         public void RequestMoveAllFromContainerServerRpc(
-                    NetworkObjectReference containerNetObjRef,
-                    RpcParams rpcParams = default)
+            NetworkObjectReference containerNetObjRef,
+            RpcParams rpcParams = default)
         {
-            Debug.Log($"[MoveAll][Server] RPC received. IsServer={IsServer}, _progress={(_progress != null)}, senderClientId={rpcParams.Receive.SenderClientId}");
-
-            if (!IsServer || _progress == null)
-            {
-                Debug.LogWarning("[MoveAll][Server] Early exit: !IsServer or _progress==null");
-                return;
-            }
+            if (!IsServer || _progress == null) return;
 
             var sender = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
-            if (sender == null || sender.gameObject != gameObject)
-            {
-                Debug.LogWarning($"[MoveAll][Server] Sender invalid. sender={(sender != null)}, sameObj={(sender != null && sender.gameObject == gameObject)}, myClientId={OwnerClientId}");
-                return;
-            }
+            if (sender == null || sender.gameObject != gameObject) return;
 
-            if (!containerNetObjRef.TryGet(out NetworkObject containerNetObj))
-            {
-                Debug.LogWarning("[MoveAll][Server] containerNetObjRef не резолвится!");
-                return;
-            }
-
-            Debug.Log($"[MoveAll][Server] containerNetObj={containerNetObj.name}, netId={containerNetObj.NetworkObjectId}");
+            if (!containerNetObjRef.TryGet(out NetworkObject containerNetObj)) return;
 
             var chestInv = containerNetObj.GetComponent<ChestInventory>();
-            if (chestInv?.Data == null)
-            {
-                Debug.LogWarning($"[MoveAll][Server] ChestInventory не найден на {containerNetObj.name} или Data==null. " +
-                                 $"Components: {string.Join(",", containerNetObj.GetComponents<Component>().Length)}");
-                return;
-            }
+            if (chestInv?.Data == null) return;
 
             float dist = Vector3.Distance(sender.transform.position, containerNetObj.transform.position);
-            Debug.Log($"[MoveAll][Server] dist={dist}");
-            if (dist > 10f)
-            {
-                Debug.LogWarning($"[MoveAll][Server] AntiCheat: dist={dist}");
-                return;
-            }
+            if (dist > 10f) return;
 
             var sourceData = chestInv.Data;
             bool anyMoved = false;
-            int totalSlots = sourceData.slots.Count;
 
+            // === Собираем список перемещённого ===
+            var movedItems = new List<(Item item, int count)>();
             var itemDb = GameAssets.Instance?.ItemDatabase?.ItemLookup;
-            Debug.Log($"[MoveAll][Server] itemDb={(itemDb != null)}, sourceSlots={totalSlots}");
 
             for (int i = sourceData.slots.Count - 1; i >= 0; i--)
             {
@@ -519,26 +535,209 @@ namespace Assets.Scripts.Player
                 if (slot.IsEmpty || slot.item == null || slot.count <= 0) continue;
 
                 int added = _progress.AddItemToPlayerInventory(slot.item, slot.count, slot.currentDurability);
-                Debug.Log($"[MoveAll][Server] slot {i}: {slot.item.itemName} x{slot.count} → added={added}");
                 if (added > 0)
                 {
+                    // Найти или добавить в список
+                    int idx = movedItems.FindIndex(x => x.item == slot.item);
+                    if (idx >= 0)
+                        movedItems[idx] = (movedItems[idx].item, movedItems[idx].count + added);
+                    else
+                        movedItems.Add((slot.item, added));
+
                     sourceData.RemoveItemFromSlot(i, added);
                     anyMoved = true;
                 }
             }
 
-            Debug.Log($"[MoveAll][Server] anyMoved={anyMoved}");
-
             if (anyMoved)
             {
                 sourceData.NotifyChanged();
-                chestInv.SaveToDisk(); 
+                chestInv.SaveToDisk();
                 _progress.Save("PlayerInvNet.MoveAllFromContainer");
 
                 var creature = containerNetObj.GetComponent<Creature>();
                 if (creature != null && !string.IsNullOrEmpty(creature.TamingInstanceId))
                     TamingManager.Instance?.UpdateSave(creature.TamingInstanceId);
+
+                // === Отправить список клиенту (владельцу) ===
+                var netList = new MovedItemInfo[movedItems.Count];
+                for (int i = 0; i < movedItems.Count; i++)
+                {
+                    netList[i] = new MovedItemInfo
+                    {
+                        ItemId = new FixedString64Bytes(movedItems[i].item.Id),
+                        Count = movedItems[i].count
+                    };
+                }
+
+                // SendTo.Owner — только владельцу этого PlayerInventoryNetworkState
+                MoveAllFromContainerResultClientRpc(netList);
             }
+        }
+
+        /// <summary>
+        /// Клиентский RPC: сервер сообщает владельцу, какие предметы были перемещены
+        /// из контейнера в инвентарь игрока (результат RequestMoveAllFromContainerServerRpc).
+        /// Вызывается только для владельца (SendTo.Owner) после успешного переноса.
+        /// Клиент показывает уведомления по каждому типу предмета (иконка + название + количество).
+        /// </summary>
+        [Rpc(SendTo.Owner)]
+        private void MoveAllFromContainerResultClientRpc(MovedItemInfo[] movedItems)
+        {
+            if (movedItems == null || movedItems.Length == 0) return;
+
+            var itemDb = GameAssets.Instance?.ItemDatabase?.ItemLookup;
+            if (itemDb == null) return;
+
+            foreach (var info in movedItems)
+            {
+                if (itemDb.TryGetValue(info.ItemId.ToString(), out var item) && item != null)
+                {
+                    NotificationManager.Instance?.Show(
+                        $"Добавлено: {item.itemName} x{info.Count}", item.icon);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Выбросить ОДИН слот (часть или весь стак) из инвентаря игрока в сумку.
+        /// Вызывается из InventoryManager.DropItemFromSlot (кнопка «Выбросить» / клавиша O).
+        /// Параметры: owner (Hotbar/Inventory), slotIndex, count (сколько из слота), dropPosition.
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        public void RequestDropSlotToBagServerRpc(
+            SlotOwner owner, int slotIndex, int count,
+            Vector3 dropPosition,
+            RpcParams rpcParams = default)
+        {
+            if (!IsServer || _progress == null) return;
+            var sender = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
+            if (sender == null || sender.gameObject != gameObject) return;
+
+            // Получить предмет из инвентаря болванчика
+            var data = owner == SlotOwner.Hotbar ? _progress.hotbarInventoryData : _progress.mainInventoryData;
+            if (data == null || slotIndex < 0 || slotIndex >= data.slots.Count) return;
+
+            var slot = data.slots[slotIndex];
+            if (slot.IsEmpty || slot.item == null) return;
+
+            int dropCount = Mathf.Min(count, slot.count);
+            if (dropCount <= 0) return;
+
+            // Создать сумку
+            var items = new List<(Item item, int count, float durability)>
+            {
+                (slot.item, dropCount, slot.currentDurability)
+            };
+
+            LootBagManager.Instance?.CreateLootBagFromItems(items, dropPosition, sender.PlayerId);
+
+            // Удалить из инвентаря болванчика
+            data.RemoveItemFromSlot(slotIndex, dropCount);
+
+            _progress.Save("PlayerInvNet.DropItemToBag");
+        }
+
+        /// <summary>
+        /// Очистить контейнер (сумку/сундук/труп/существо) — удалить всё содержимое
+        /// без создания новой сумки. Используется для «Выбросить всё» из сумки
+        /// (предметы исчезают окончательно, сумка опустевает и деспавнится).
+        /// Сервер очищает InventoryData → NotifyChanged → LootBag сам вызывает ForceDespawn.
+        /// Валидация: отправитель — владелец, дистанция до контейнера ≤ 10 м.
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        public void RequestClearContainerServerRpc(
+            NetworkObjectReference containerNetObjRef,
+            RpcParams rpcParams = default)
+        {
+            if (!IsServer) return;
+            var sender = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
+            if (sender == null || sender.gameObject != gameObject) return;
+
+            if (!containerNetObjRef.TryGet(out NetworkObject containerNetObj)) return;
+
+            var chestInv = containerNetObj.GetComponent<ChestInventory>();
+            if (chestInv?.Data == null) return;
+
+            float dist = Vector3.Distance(sender.transform.position, containerNetObj.transform.position);
+            if (dist > 10f) return;
+
+            // Очистить все слоты
+            for (int i = 0; i < chestInv.Data.slots.Count; i++)
+            {
+                var slot = chestInv.Data.slots[i];
+                slot.item = null;
+                slot.count = 0;
+                slot.currentDurability = -1f;
+            }
+            chestInv.Data.NotifyChanged();
+
+            // LootBag сам вызовет ForceDespawn (сумка пуста → OnInventoryChanged → ForceDespawn)
+        }
+
+        /// <summary>
+        /// Выбросить ВСЁ содержимое инвентаря игрока (main или hotbar) в одну сумку.
+        /// Вызывается из InventoryManager.DropAllItemsToBag (кнопка «Выбросить всё»).
+        /// Параметры: owner (Hotbar/Inventory), dropPosition.
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        public void RequestDropAllToBagServerRpc(
+            SlotOwner owner,
+            Vector3 dropPosition,
+            RpcParams rpcParams = default)
+        {
+            if (!IsServer || _progress == null) return;
+            var sender = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
+            if (sender == null || sender.gameObject != gameObject) return;
+
+            // Античит: dropPosition близко к игроку
+            float dist = Vector3.Distance(sender.transform.position, dropPosition);
+            if (dist > 10f) return;
+
+            var data = owner == SlotOwner.Hotbar ? _progress.hotbarInventoryData : _progress.mainInventoryData;
+            if (data == null) return;
+
+            var items = new List<(Item item, int count, float durability)>();
+            for (int i = 0; i < data.slots.Count; i++)
+            {
+                var slot = data.slots[i];
+                if (slot.IsEmpty || slot.item == null || slot.count <= 0) continue;
+                items.Add((slot.item, slot.count, slot.currentDurability));
+            }
+
+            if (items.Count == 0) return;
+
+            LootBagManager.Instance?.CreateLootBagFromItems(items, dropPosition, sender.PlayerId);
+
+            for (int i = 0; i < data.slots.Count; i++)
+            {
+                var slot = data.slots[i];
+                if (!slot.IsEmpty)
+                {
+                    slot.item = null;
+                    slot.count = 0;
+                    slot.currentDurability = -1f;
+                }
+            }
+            data.NotifyChanged();
+
+            _progress.Save("PlayerInvNet.DropAllToBag");
+        }
+
+
+        [Rpc(SendTo.Owner)]
+        public void ShowPickupNotificationClientRpc(
+            FixedString64Bytes itemId, int count,
+            RpcParams rpcParams = default)
+        {
+            if (IsServer) return;
+
+            var itemDb = GameAssets.Instance?.ItemDatabase?.ItemLookup;
+            if (itemDb == null) return;
+            if (!itemDb.TryGetValue(itemId.ToString(), out var item) || item == null) return;
+
+            NotificationManager.Instance?.Show(
+                $"Добавлено: {count}x {item.itemName}", item.icon);
         }
 
         // ==========================================
@@ -560,11 +759,14 @@ namespace Assets.Scripts.Player
         private void ApplyNetworkListToDataLocal(NetworkList<InventoryNetworkState.SlotData> netList, InventoryData data)
         {
             if (data == null || netList == null) return;
-
-            // === ФИКС: Для инвентаря игрока размер ВСЕГДА фиксирован ===
-            // Если NetworkList пустой (клиент ещё не загрузил сейв) — пропускаем,
-            // но НЕ очищаем локальные данные сервера.
             if (netList.Count == 0) return;
+
+            if (data.slots == null || data.slots.Count == 0)
+            {
+                Debug.LogError($"[ApplyNetworkListToDataLocal] data.slots.Count == 0, а netList.Count == {netList.Count}. " +
+                               $"InventoryData не инициализирован с правильным размером!");
+                return;
+            }
 
             var itemDb = GameAssets.Instance?.ItemDatabase?.ItemLookup;
             if (itemDb == null) return;
@@ -590,7 +792,7 @@ namespace Assets.Scripts.Player
                     localSlot.currentDurability = netSlot.Durability;
                 }
             }
-            // НЕ вызываем NotifyChanged здесь — это инициализация от клиента
+            // Debug.Log($"[ApplyNetworkListToDataLocal] netList.Count={netList.Count}, data.slots.Count={data.slots.Count}");
         }
 
         private static PlayerController FindPlayerByClientId(ulong clientId)

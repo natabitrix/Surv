@@ -6,6 +6,8 @@ using Assets.Scripts.Player;
 using Assets.Scripts.Core;
 using Assets.Scripts.InventorySystem;
 using Assets.Scripts.Interactables;
+using Assets.Scripts.Corpses;
+using Assets.Scripts.UI.Notifications;
 
 namespace Assets.Scripts.Creatures.Components
 {
@@ -269,6 +271,7 @@ namespace Assets.Scripts.Creatures.Components
 
         public void SetDead(bool value)
         {
+            Debug.Log($"NetState.SetDead value: {value}");
             if (!IsServer) return;
             IsDead.Value = value;
         }
@@ -348,15 +351,47 @@ namespace Assets.Scripts.Creatures.Components
         public void ApplyAllToCreature()
         {
             if (_creature == null) return;
-            // Debug.Log($"[ApplyAll] OwnerPlayerId.Value='{OwnerPlayerId.Value}', IsServer={IsServer}, IsOwner={IsOwner}");
+
+            Debug.Log($"[ApplyAllToCreature] {_creature?.name} creature.IsDead(): {_creature.IsDead()};  IsDead={IsDead.Value} IsServer={IsServer} IsOwner={IsOwner} HasDeath={_creature?.Death != null}");
+
             _creature.SetHealth(Health.Value);
-            if (IsDead.Value) _creature.SetDead();
-            _creature.tamed = IsTamed.Value;
-            _creature.knockedOut = IsKnockedOut.Value;
+
+            if (!IsServer)
+            {
+                // Клиент: если существо мёртво — применить визуал трупа.
+                // ApplyDeathVisuals сам вызовет SetDead().
+                if (IsDead.Value)
+                {
+                    _creature.Death?.ApplyDeathVisuals();
+                }
+                else
+                {
+                    _creature.tamed = IsTamed.Value;
+                    _creature.knockedOut = IsKnockedOut.Value;
+
+                    if (IsKnockedOut.Value)
+                        _creature.Knockout?.ApplyKnockoutVisuals();
+                }
+
+                // Прирученное / нокаутнутое — инвентарь и RadialMenu
+                if (_creature.tamed || _creature.knockedOut)
+                {
+                    EnsureClientInventory();
+                    if (_creature.TryGetComponent<RadialMenu>(out var menu))
+                        menu.enabled = true;
+                }
+            }
+            else
+            {
+                // Сервер: просто применяем значения (визуал уже применён в Die/KnockOut)
+                if (IsDead.Value) _creature.SetDead();
+                _creature.tamed = IsTamed.Value;
+                _creature.knockedOut = IsKnockedOut.Value;
+            }
+
             _creature.torpor = Torpor.Value;
             _creature.tamingProgress = TamingProgress.Value;
             _creature.food = Food.Value;
-
             _creature.ownerPlayerId = OwnerPlayerId.Value.ToString();
             _creature.ownerTribeId = OwnerTribeId.Value.ToString();
 
@@ -365,20 +400,6 @@ namespace Assets.Scripts.Creatures.Components
             _creature.SetMating(IsMating.Value);
             _creature.SetTamedBehavior((TamedBehavior)TamedBehaviorValue.Value);
             _creature.SetFollowDistance((FollowDistance)FollowDistanceValue.Value);
-
-            // Клиент: если существо приручено или в нокауте — создаём локальный
-            // ChestInventory (компонент). Данные придут через InventoryNetworkState
-            // (NetworkList). Нужно, чтобы HasInventory() == true → ChestUIManager.Open
-            // не отказывал, и ChestUI мог привязаться к Data.
-            if ((_creature.tamed || _creature.knockedOut) && !IsServer)
-            {
-                EnsureClientInventory();
-
-                // Клиент: включить RadialMenu (сервер включает в TamedFromLoad / KnockOutFromLoad,
-                // но это не реплицируется — MonoBehaviour.enabled не синхронизируется).
-                if (_creature.TryGetComponent<RadialMenu>(out var menu))
-                    menu.enabled = true;
-            }
         }
 
         /// <summary>
@@ -388,8 +409,13 @@ namespace Assets.Scripts.Creatures.Components
         /// </summary>
         public void InitializeFromCreature()
         {
+  
+            if (_creature == null) _creature = GetComponent<Creature>();
+
             if (_creature == null) return;
-            if (!IsServer && !IsOwner) return;
+
+            // if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer) return;
+            if (!NetRole.IsServer) return;
 
             Health.Value = _creature.GetHealth();
             IsDead.Value = _creature.IsDead();
@@ -430,7 +456,9 @@ namespace Assets.Scripts.Creatures.Components
         /// Сервер проверяет дистанцию и применяет урон через CreatureCombat.TakeDamageServerOnly.
         /// </summary>
         [Rpc(SendTo.Server)]
-        public void RequestTakeDamageServerRpc(float damage, float torporAmount, Vector3 hitPoint, RpcParams rpcParams = default)
+        public void RequestTakeDamageServerRpc(
+            float damage, float torporAmount, Vector3 hitPoint,
+            RpcParams rpcParams = default)
         {
             // Debug.Log($"[Rpc.TakeDamage] senderClientId={rpcParams.Receive.SenderClientId}, creature={_creature?.name}");
 
@@ -455,21 +483,10 @@ namespace Assets.Scripts.Creatures.Components
                 CombatMember.Player, senderPlayer);
         }
 
-        /// <summary>Находит PlayerController по clientId (для античита и attackerPlayer).</summary>
-        private static PlayerController FindPlayerByClientId(ulong clientId)
-        {
-            foreach (var p in PlayerController.AllPlayers)
-            {
-                if (p == null) continue;
-                var netObj = p.GetComponent<NetworkObject>();
-                // Debug.Log($"[FindPlayer] p={p.name}, OwnerClientId={netObj.OwnerClientId}, PlayerId={p.PlayerId}, targetClientId={clientId}");
-                if (netObj != null && netObj.OwnerClientId == clientId) return p;
-            }
-            return null;
-        }
-
         [Rpc(SendTo.Server)]
-        public void RequestSetTamedCommandServerRpc(int commandType, int value, RpcParams rpcParams = default)
+        public void RequestSetTamedCommandServerRpc(
+            int commandType, int value,
+            RpcParams rpcParams = default)
         {
             if (!IsServer) return;
             if (_creature == null || !_creature.tamed) return;
@@ -489,6 +506,56 @@ namespace Assets.Scripts.Creatures.Components
                 case TamedCommand.Unclaim: _creature.Unclaim(); break;
             }
         }
+
+        /// <summary>
+        /// Клиент: «Я ударил этот труп инструментом tool». Сервер применяет harvest:
+        /// увеличивает _harvestHits, распределяет ресурсы в инвентарь sender,
+        /// при исчерпании — OnHarvestComplete (сумка, деспавн).
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        public void RequestHarvestServerRpc(
+            AttackAnimationType tool,
+            Vector3 hitPos,
+            Vector3 hitNorm,
+            RpcParams rpcParams = default)
+        {
+            if (!IsServer) return;
+            if (_creature == null) return;
+            if (!_creature.IsDead()) return;
+
+            var corpse = _creature.GetComponent<Corpse>();
+            if (corpse == null || !corpse.enabled) return;
+
+            var sender = FindPlayerByClientId(rpcParams.Receive.SenderClientId);
+            if (sender == null) return;
+
+            float dist = Vector3.Distance(sender.transform.position, _creature.transform.position);
+            if (dist > 10f)
+            {
+                Debug.LogWarning($"[AntiCheat] Harvest from {dist}m away! player={sender.PlayerId}");
+                return;
+            }
+
+            corpse.HandleHarvestServer(tool, sender, hitPos, hitNorm);
+        }
+
+        /// <summary>Находит PlayerController по clientId (для античита и attackerPlayer).</summary>
+        private static PlayerController FindPlayerByClientId(ulong clientId)
+        {
+            foreach (var p in PlayerController.AllPlayers)
+            {
+                if (p == null) continue;
+                var netObj = p.GetComponent<NetworkObject>();
+                // Debug.Log($"[FindPlayer] p={p.name}, OwnerClientId={netObj.OwnerClientId}, PlayerId={p.PlayerId}, targetClientId={clientId}");
+                if (netObj != null && netObj.OwnerClientId == clientId) return p;
+            }
+            return null;
+        }
+
+
+
+
+
 
     }
 }
